@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.FlashLink" parent="Theme.Material3.DayNight.NoActionBar">
+    <!--
+        The app renders everything with Jetpack Compose Material3, so the platform
+        theme is enough here. Using it instead of the Material Components XML theme
+        keeps the whole AppCompat / Material view library out of the APK.
+    -->
+    <style name="Theme.FlashLink" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>

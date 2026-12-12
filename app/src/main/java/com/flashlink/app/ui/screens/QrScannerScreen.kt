@@ -3,20 +3,20 @@ package com.flashlink.app.ui.screens
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,17 +42,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.mlkit.vision.barcode.BarcodeScanner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
+import com.flashlink.app.ui.FlashLinkIcons
+import com.flashlink.app.ui.QrDecoder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,7 +58,6 @@ fun QrScannerScreen(
     onCodeScanned: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     val scope = rememberCoroutineScope()
     val currentOnCodeScanned by rememberUpdatedState(onCodeScanned)
 
@@ -74,26 +70,13 @@ fun QrScannerScreen(
     var galleryError by remember { mutableStateOf<String?>(null) }
     var isProcessingImage by remember { mutableStateOf(false) }
 
-    // One scanner is shared by the camera and gallery paths. It is closed exactly once,
-    // when this screen leaves composition.
-    val scanner = remember {
-        BarcodeScanning.getClient(
-            BarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .build(),
-        )
-    }
     val scanHandled = remember { AtomicBoolean(false) }
     val galleryActive = remember { AtomicBoolean(false) }
-    val scannerActive = remember { AtomicBoolean(true) }
-    val scannerClosed = remember { AtomicBoolean(false) }
 
-    DisposableEffect(scanner) {
+    DisposableEffect(Unit) {
         onDispose {
-            scannerActive.set(false)
-            if (scannerClosed.compareAndSet(false, true)) {
-                runCatching { scanner.close() }
-            }
+            galleryActive.set(false)
+            scanHandled.set(true)
         }
     }
 
@@ -116,52 +99,25 @@ fun QrScannerScreen(
         galleryError = null
         isProcessingImage = true
         scope.launch {
-            val inputImage = try {
-                // fromFilePath handles the picked content URI and its image orientation.
+            val decoded = try {
                 withContext(Dispatchers.IO) {
-                    InputImage.fromFilePath(context, uri)
+                    QrDecoder.decode(context, uri)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (scannerActive.get()) {
-                    galleryActive.set(false)
-                    isProcessingImage = false
-                    galleryError = "Could not read that image. Please choose another photo."
-                }
-                return@launch
+                null
             }
 
-            if (!scannerActive.get()) return@launch
+            galleryActive.set(false)
+            isProcessingImage = false
+            when {
+                decoded == null -> {
+                    galleryError = "No QR code was found in that image."
+                }
 
-            try {
-                scanner.process(inputImage)
-                    .addOnSuccessListener(mainExecutor) { barcodes ->
-                        if (!scannerActive.get()) return@addOnSuccessListener
-
-                        galleryActive.set(false)
-                        isProcessingImage = false
-                        val rawValue = barcodes.firstNotNullOfOrNull { barcode ->
-                            barcode.rawValue?.takeIf { it.isNotBlank() }
-                        }
-                        if (rawValue == null) {
-                            galleryError = "No QR code was found in that image."
-                        } else if (scanHandled.compareAndSet(false, true)) {
-                            currentOnCodeScanned(rawValue)
-                        }
-                    }
-                    .addOnFailureListener(mainExecutor) {
-                        if (!scannerActive.get()) return@addOnFailureListener
-
-                        galleryActive.set(false)
-                        isProcessingImage = false
-                        galleryError = "That image could not be scanned. Please choose another photo."
-                    }
-            } catch (_: Exception) {
-                if (scannerActive.get()) {
-                    galleryActive.set(false)
-                    isProcessingImage = false
-                    galleryError = "That image could not be scanned. Please choose another photo."
+                scanHandled.compareAndSet(false, true) -> {
+                    currentOnCodeScanned(decoded)
                 }
             }
         }
@@ -173,7 +129,7 @@ fun QrScannerScreen(
                 title = { Text("Scan pairing QR") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(FlashLinkIcons.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
@@ -196,7 +152,7 @@ fun QrScannerScreen(
                         enabled = !isProcessingImage,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
+                            imageVector = FlashLinkIcons.PhotoLibrary,
                             contentDescription = null,
                         )
                         Text(
@@ -216,7 +172,6 @@ fun QrScannerScreen(
         ) {
             if (permissionGranted) {
                 QrCameraPreview(
-                    scanner = scanner,
                     scanHandled = scanHandled,
                     galleryActive = galleryActive,
                     onCodeScanned = currentOnCodeScanned,
@@ -250,7 +205,6 @@ fun QrScannerScreen(
 @SuppressLint("UnsafeOptInUsageError")
 @Composable
 private fun QrCameraPreview(
-    scanner: BarcodeScanner,
     scanHandled: AtomicBoolean,
     galleryActive: AtomicBoolean,
     onCodeScanned: (String) -> Unit,
@@ -286,6 +240,16 @@ private fun QrCameraPreview(
                     it.surfaceProvider = previewView.surfaceProvider
                 }
                 val analysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    Size(1280, 720),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                                ),
+                            )
+                            .build(),
+                    )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
 
@@ -299,36 +263,14 @@ private fun QrCameraPreview(
                         return@setAnalyzer
                     }
 
-                    val mediaImage = imageProxy.image
-                    if (mediaImage == null) {
-                        analysisInProgress.set(false)
-                        imageProxy.close()
-                        return@setAnalyzer
-                    }
-
-                    val inputImage = InputImage.fromMediaImage(
-                        mediaImage,
-                        imageProxy.imageInfo.rotationDegrees,
-                    )
-
                     try {
-                        scanner.process(inputImage)
-                            .addOnSuccessListener(mainExecutor) { barcodes ->
-                                if (galleryActive.get() || scanHandled.get()) {
-                                    return@addOnSuccessListener
-                                }
-                                val rawValue = barcodes.firstNotNullOfOrNull { barcode ->
-                                    barcode.rawValue?.takeIf { it.isNotBlank() }
-                                }
-                                if (rawValue != null && scanHandled.compareAndSet(false, true)) {
-                                    onCodeScanned(rawValue)
-                                }
-                            }
-                            .addOnCompleteListener(mainExecutor) {
-                                analysisInProgress.set(false)
-                                imageProxy.close()
-                            }
+                        val decoded = QrDecoder.decode(imageProxy)
+                        if (decoded != null && scanHandled.compareAndSet(false, true)) {
+                            onCodeScanned(decoded)
+                        }
                     } catch (_: Exception) {
+                        // Keep scanning; a single unreadable frame must not stop the camera.
+                    } finally {
                         analysisInProgress.set(false)
                         imageProxy.close()
                     }

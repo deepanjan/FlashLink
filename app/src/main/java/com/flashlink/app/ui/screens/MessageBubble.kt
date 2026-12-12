@@ -16,9 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,13 +47,14 @@ import coil.compose.AsyncImage
 import com.flashlink.app.data.ChatMessage
 import com.flashlink.app.data.DeliveryState
 import com.flashlink.app.data.MessageKind
-import java.io.File
-import java.util.Locale
+import com.flashlink.app.ui.FlashLinkIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 fun MessageBubble(
@@ -172,21 +170,12 @@ private fun AudioMessage(message: ChatMessage) {
     val path = message.mediaPath.orEmpty()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val exoPlayer = remember(path) {
-        if (path.isBlank()) {
-            null
-        } else {
-            ExoPlayer.Builder(context.applicationContext)
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
-                        .build(),
-                    true,
-                )
-                .build()
-        }
-    }
+
+    // The player is created only when the note is tapped and released as soon as it
+    // finishes, so a chat full of voice notes does not keep many players in memory.
+    var exoPlayer by remember(path) { mutableStateOf<ExoPlayer?>(null) }
+    val playerHolder = remember(path) { AtomicReference<ExoPlayer?>(null) }
+    val listenerHolder = remember(path) { AtomicReference<Player.Listener?>(null) }
     var isPlaying by remember(path) { mutableStateOf(false) }
     var isPreparing by remember(path) { mutableStateOf(false) }
     var isPlayRequested by remember(path) { mutableStateOf(false) }
@@ -195,69 +184,33 @@ private fun AudioMessage(message: ChatMessage) {
     }
     var playbackJob by remember(path) { mutableStateOf<Job?>(null) }
 
-    DisposableEffect(exoPlayer) {
-        val player = exoPlayer
-        val listener = if (player != null) {
-            object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    when (playbackState) {
-                        Player.STATE_BUFFERING -> isPreparing = false
-                        Player.STATE_READY -> {
-                            isPreparing = false
-                            if (player.duration == 0L) {
-                                errorMessage = "Voice message is empty or has no playable audio."
-                                isPlaying = false
-                                isPlayRequested = false
-                                player.pause()
-                            }
-                        }
-                        Player.STATE_ENDED -> {
-                            isPlaying = false
-                            isPlayRequested = false
-                        }
-
-                        Player.STATE_IDLE -> Unit
-                    }
-                }
-
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                }
-
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                    isPlayRequested = playWhenReady
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    errorMessage = when (error.errorCode) {
-                        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
-                            "Voice message file is missing."
-                        PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
-                            "Voice message file could not be accessed."
-                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
-                        PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
-                            "Voice message file is corrupt or incomplete."
-                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
-                            "Voice message uses an unsupported audio format."
-                        else -> "Voice message could not be played. The file may be corrupt or unsupported."
-                    }
-                    isPlaying = false
-                    isPreparing = false
-                    isPlayRequested = false
-                }
-            }.also(player::addListener)
-        } else {
-            null
-        }
-
+    DisposableEffect(path) {
         onDispose {
             playbackJob?.cancel()
+            val player = playerHolder.getAndSet(null)
             if (player != null) {
-                listener?.let(player::removeListener)
+                listenerHolder.getAndSet(null)?.let { listener ->
+                    runCatching { player.removeListener(listener) }
+                }
                 runCatching { player.stop() }
                 runCatching { player.release() }
             }
         }
+    }
+
+    val releasePlayer = {
+        val player = playerHolder.getAndSet(null)
+        if (player != null) {
+            listenerHolder.getAndSet(null)?.let { listener ->
+                runCatching { player.removeListener(listener) }
+            }
+            runCatching { player.stop() }
+            runCatching { player.release() }
+        }
+        exoPlayer = null
+        isPlaying = false
+        isPreparing = false
+        isPlayRequested = false
     }
 
     Column(
@@ -274,17 +227,10 @@ private fun AudioMessage(message: ChatMessage) {
                 onClick = {
                     val currentPlayer = exoPlayer
                     when {
-                        currentPlayer == null -> {
+                        path.isBlank() -> {
                             errorMessage = "Voice message file is missing."
                         }
-                        isPreparing -> Unit
-                        currentPlayer.playbackState == Player.STATE_ENDED -> {
-                            errorMessage = null
-                            currentPlayer.seekTo(0)
-                            currentPlayer.play()
-                            isPlayRequested = true
-                        }
-                        currentPlayer.playbackState == Player.STATE_IDLE -> {
+                        currentPlayer == null -> {
                             errorMessage = null
                             isPreparing = true
                             playbackJob = scope.launch {
@@ -303,11 +249,88 @@ private fun AudioMessage(message: ChatMessage) {
                                     return@launch
                                 }
 
-                                currentPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
-                                currentPlayer.prepare()
-                                currentPlayer.playWhenReady = true
+                                val player = ExoPlayer.Builder(context.applicationContext)
+                                    .setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setUsage(C.USAGE_MEDIA)
+                                            .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                                            .build(),
+                                        true,
+                                    )
+                                    .build()
+                                val listener = object : Player.Listener {
+                                    override fun onPlaybackStateChanged(playbackState: Int) {
+                                        when (playbackState) {
+                                            Player.STATE_BUFFERING -> isPreparing = false
+                                            Player.STATE_READY -> {
+                                                isPreparing = false
+                                                if (player.duration == 0L) {
+                                                    errorMessage =
+                                                        "Voice message is empty or has no playable audio."
+                                                    isPlaying = false
+                                                    isPlayRequested = false
+                                                    player.pause()
+                                                }
+                                            }
+                                            Player.STATE_ENDED -> {
+                                                isPlaying = false
+                                                isPlayRequested = false
+                                                releasePlayer()
+                                            }
+
+                                            Player.STATE_IDLE -> Unit
+                                        }
+                                    }
+
+                                    override fun onIsPlayingChanged(playing: Boolean) {
+                                        isPlaying = playing
+                                    }
+
+                                    override fun onPlayWhenReadyChanged(
+                                        playWhenReady: Boolean,
+                                        reason: Int,
+                                    ) {
+                                        isPlayRequested = playWhenReady
+                                    }
+
+                                    override fun onPlayerError(error: PlaybackException) {
+                                        errorMessage = when (error.errorCode) {
+                                            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                                                "Voice message file is missing."
+                                            PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                                                "Voice message file could not be accessed."
+                                            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                                            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
+                                                "Voice message file is corrupt or incomplete."
+                                            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                                                "Voice message uses an unsupported audio format."
+                                            else ->
+                                                "Voice message could not be played. " +
+                                                    "The file may be corrupt or unsupported."
+                                        }
+                                        isPlaying = false
+                                        isPreparing = false
+                                        isPlayRequested = false
+                                        releasePlayer()
+                                    }
+                                }
+                                player.addListener(listener)
+                                playerHolder.set(player)
+                                listenerHolder.set(listener)
+                                exoPlayer = player
+
+                                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                                player.prepare()
+                                player.playWhenReady = true
                                 isPlayRequested = true
                             }
+                        }
+                        isPreparing -> Unit
+                        currentPlayer.playbackState == Player.STATE_ENDED -> {
+                            errorMessage = null
+                            currentPlayer.seekTo(0)
+                            currentPlayer.play()
+                            isPlayRequested = true
                         }
                         currentPlayer.playWhenReady -> {
                             currentPlayer.pause()
@@ -320,7 +343,7 @@ private fun AudioMessage(message: ChatMessage) {
                         }
                     }
                 },
-                enabled = exoPlayer != null && !isPreparing,
+                enabled = path.isNotBlank() && !isPreparing,
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
@@ -328,9 +351,9 @@ private fun AudioMessage(message: ChatMessage) {
             ) {
                 Icon(
                     imageVector = if (isPlaying || isPlayRequested) {
-                        Icons.Rounded.Pause
+                        FlashLinkIcons.Pause
                     } else {
-                        Icons.Rounded.PlayArrow
+                        FlashLinkIcons.PlayArrow
                     },
                     contentDescription = if (isPlaying || isPlayRequested) {
                         "Pause voice message"

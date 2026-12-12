@@ -18,12 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.PairingCodec
+import com.flashlink.app.ui.FlashLinkIcons
 import com.flashlink.app.ui.QrCode
 import kotlinx.coroutines.launch
 
@@ -80,7 +75,7 @@ fun PairScreen(
                 title = { Text("Pair a friend") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(FlashLinkIcons.ArrowBack, contentDescription = "Back")
                     }
                 },
             )
@@ -123,7 +118,7 @@ fun PairScreen(
                             )
                         } else {
                             Icon(
-                                Icons.Rounded.QrCode2,
+                                FlashLinkIcons.QrCode2,
                                 contentDescription = null,
                                 modifier = Modifier.size(180.dp),
                             )
@@ -142,7 +137,7 @@ fun PairScreen(
                                     scope.launch { snackbarHostState.showSnackbar("Pairing code copied") }
                                 },
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                                Icon(FlashLinkIcons.ContentCopy, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Copy")
                             }
@@ -156,7 +151,7 @@ fun PairScreen(
                                     context.startActivity(Intent.createChooser(intent, "Share pairing code"))
                                 },
                             ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null)
+                                Icon(FlashLinkIcons.Share, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Share")
                             }
@@ -170,7 +165,7 @@ fun PairScreen(
                     onClick = onScanQr,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.QrCode2, contentDescription = null)
+                    Icon(FlashLinkIcons.QrCode2, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Scan a friend's QR code")
                 }
@@ -250,7 +245,7 @@ fun PairScreen(
                                 )
                             }
                             IconButton(onClick = { repository.removePeer(peer.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Unpair ${peer.displayName}")
+                                Icon(FlashLinkIcons.Delete, contentDescription = "Unpair ${peer.displayName}")
                             }
                         }
                     }

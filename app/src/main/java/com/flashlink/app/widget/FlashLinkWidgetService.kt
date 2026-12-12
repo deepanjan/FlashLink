@@ -17,10 +17,6 @@ import java.text.DateFormat
 import java.util.Date
 
 class FlashLinkWidgetService : RemoteViewsService() {
-    override fun onCreate() {
-        super.onCreate()
-    }
-
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
         return FlashLinkViewsFactory(applicationContext)
     }
@@ -31,7 +27,7 @@ private class FlashLinkViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
     private lateinit var repository: AppRepository
     private var messages: List<ChatMessage> = emptyList()
-    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    private val thumbnailCache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 

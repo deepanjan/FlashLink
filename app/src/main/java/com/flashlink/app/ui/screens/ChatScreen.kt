@@ -20,12 +20,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
+import com.flashlink.app.ui.FlashLinkIcons
 import com.flashlink.app.ui.VoiceRecorder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -75,9 +70,10 @@ fun ChatScreen(
     val allMessages by repository.messages.collectAsStateWithLifecycle()
     val peers by repository.peers.collectAsStateWithLifecycle()
     val connectedIds by repository.connectedPeerIds.collectAsStateWithLifecycle()
+    val relayUrl by repository.relayUrl.collectAsStateWithLifecycle()
     val identity by repository.identity.collectAsStateWithLifecycle()
     val peer = peers.firstOrNull { it.id == peerId }
-    val messages = allMessages.filter { it.peerId == peerId }
+    val messages = remember(allMessages, peerId) { allMessages.filter { it.peerId == peerId } }
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -93,7 +89,11 @@ fun ChatScreen(
                     Column {
                         Text(peer?.displayName ?: "Chat")
                         Text(
-                            text = if (connectedIds.contains(peerId)) "Connected" else "Local network",
+                            text = when {
+                                connectedIds.contains(peerId) -> "Connected"
+                                relayUrl.isNotBlank() -> "Internet relay"
+                                else -> "Local network"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (connectedIds.contains(peerId)) {
                                 MaterialTheme.colorScheme.secondary
@@ -105,7 +105,7 @@ fun ChatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(FlashLinkIcons.ArrowBack, contentDescription = "Back")
                     }
                 },
             )
@@ -263,7 +263,7 @@ private fun ChatComposer(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             IconButton(onClick = { imageLauncher.launch("image/*") }) {
-                Icon(Icons.Rounded.Image, contentDescription = "Send a photo")
+                Icon(FlashLinkIcons.Image, contentDescription = "Send a photo")
             }
 
             IconButton(
@@ -283,7 +283,7 @@ private fun ChatComposer(
                 modifier = Modifier.size(48.dp),
             ) {
                 Icon(
-                    imageVector = if (recordingId != null) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                    imageVector = if (recordingId != null) FlashLinkIcons.Stop else FlashLinkIcons.Mic,
                     contentDescription = if (recordingId != null) "Stop recording" else "Record a voice message",
                     tint = if (recordingId != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 )
@@ -319,7 +319,7 @@ private fun ChatComposer(
                 enabled = text.isNotBlank(),
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send")
+                Icon(FlashLinkIcons.Send, contentDescription = "Send")
             }
         }
     }

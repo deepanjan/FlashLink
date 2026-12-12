@@ -2,6 +2,13 @@
 
 FlashLink is a native Android app for private, instant communication between paired friends on the same Wi-Fi network or over the internet through an optional encrypted relay. It has no account, analytics, or advertising, and the relay never receives a message key.
 
+## Download
+
+- [`app-release.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-release.apk) - about 2.8 MB, the minified build, install this one.
+- [`app-debug.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-debug.apk) - about 14 MB, the unminified build, only needed if the small one misbehaves on a specific phone.
+
+Both are signed with the same key, so the small build installs over an existing installation without losing your paired friends or messages.
+
 ## Features
 
 - Pair friends with a QR code, a shared pairing code, a copied `FL1…` code, or a QR image already saved in the phone's photo library.
@@ -22,7 +29,7 @@ FlashLink is a native Android app for private, instant communication between pai
 - Jetpack Compose + Material 3
 - Kotlin Coroutines and StateFlow
 - Kotlin Serialization
-- CameraX + ML Kit for live QR scanning and gallery-image QR scanning
+- CameraX + ZXing for live QR scanning and gallery-image QR scanning
 - ZXing for QR generation
 - Coil for local image rendering
 - AndroidX Media3 (ExoPlayer) for voice-note playback in the app and the widget
@@ -58,6 +65,63 @@ The project targets Android 15 (API 35), requires Android 8.0+ (API 26), and bui
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Small release build
+
+The release build runs R8 code shrinking and resource shrinking, which removes the
+unused Compose code, the unused material icons and every other unreferenced class
+and resource:
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+The output is `app/build/outputs/apk/release/app-release.apk` and it is about **2.8 MB**,
+compared with roughly 14 MB for the unminified debug build. It is signed with the
+local debug key so it can be installed over an existing debug build while testing;
+replace `signingConfig` in `app/build.gradle.kts` with a real release key before
+publishing to anyone else.
+
+Both APKs are attached to the GitHub release: `app-release.apk` is the small one to
+install, and `app-debug.apk` is kept as a fallback in case the minified build has a
+problem on a specific phone.
+
+### Keeping the APK small
+
+- QR scanning uses ZXing, which is already required for QR generation, so no bundled
+  barcode model or native scanner library is shipped.
+- There are no barcode or scanner native libraries in the app, so one universal APK
+  works on every phone.
+- The Material icons the app needs are declared locally as vector paths in
+  `FlashLinkIcons.kt`, so the `material-icons-extended` artifact (more than eleven
+  thousand icon classes) is not needed.
+- The AppCompat / Material Components view library is not used; the XML theme is
+  based on the platform theme instead.
+- The release build strips unused code and resources with R8.
+- Compose tooling (`ui-tooling`) is not bundled because the project has no
+  `@Preview` composables.
+- Only the dependencies that are actually used are kept in `app/build.gradle.kts`.
+- The OkHttp public suffix list is excluded from the package because FlashLink
+  never parses cookies.
+- `app/proguard-rules.pro` keeps the `com.flashlink.app.data` models as they are
+  written. kotlinx.serialization resolves the generated `Companion` and
+  `$$serializer` objects by name, and enum values are stored under their constant
+  names, so shrinking or renaming them would break already stored messages.
+
+### Keeping memory use low
+
+- The chat creates an ExoPlayer only when a voice note is tapped, and releases it
+  again as soon as playback ends or the bubble leaves the screen, so a long chat
+  does not hold one audio decoder per message.
+- The widget playback service keeps a single player and releases it on completion,
+  error or teardown.
+- Camera analysis runs at 720p and only keeps the newest frame, and the QR decoder
+  reuses one luminance buffer per thread instead of allocating a new one for every
+  frame.
+- Gallery QR decoding converts the photo to one byte per pixel, row by row, so a
+  large photo does not need a full-size `int` array in memory.
+- The widget thumbnail cache is capped at 4 MB and is cleared when the widget
+  service is destroyed.
 
 ## First-time pairing
 

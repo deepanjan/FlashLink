@@ -358,9 +358,6 @@ class AppRepository(context: Context) {
         deliveryChannel.trySend(updated)
     }
 
-    fun messagesFor(peerId: String): List<ChatMessage> =
-        _messages.value.filter { it.peerId == peerId }
-
     private fun enqueue(
         id: String,
         peerId: String,

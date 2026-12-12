@@ -17,15 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.MessageKind
 import com.flashlink.app.data.PairingCodec
+import com.flashlink.app.ui.FlashLinkIcons
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,10 +88,10 @@ fun HomeScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "FlashLink settings")
+                        Icon(FlashLinkIcons.Settings, contentDescription = "FlashLink settings")
                     }
                     IconButton(onClick = onPairDevice) {
-                        Icon(Icons.Rounded.QrCode2, contentDescription = "Pair a device")
+                        Icon(FlashLinkIcons.QrCode2, contentDescription = "Pair a device")
                     }
                 },
             )
@@ -107,7 +99,7 @@ fun HomeScreen(
         floatingActionButton = {
             ExtendedFloatingActionButton(
                 onClick = onPairDevice,
-                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                icon = { Icon(FlashLinkIcons.Add, contentDescription = null) },
                 text = { Text("Pair friend") },
             )
         },
@@ -132,7 +124,7 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            Icons.Rounded.Bolt,
+                            FlashLinkIcons.Bolt,
                             contentDescription = null,
                             modifier = Modifier.size(36.dp),
                             tint = MaterialTheme.colorScheme.primary,
@@ -162,7 +154,7 @@ fun HomeScreen(
                             }
                         }
                         IconButton(onClick = { showNameDialog = true }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Rename this device")
+                            Icon(FlashLinkIcons.Edit, contentDescription = "Rename this device")
                         }
                     }
                 }
@@ -178,7 +170,7 @@ fun HomeScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(Icons.Rounded.Link, contentDescription = null)
+                    Icon(FlashLinkIcons.Link, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Copy my pairing code")
                 }
@@ -213,7 +205,7 @@ fun HomeScreen(
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Rounded.Wifi,
+                            FlashLinkIcons.Wifi,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.secondary,
                         )
@@ -232,7 +224,7 @@ fun HomeScreen(
                             .padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Person, contentDescription = null)
+                        Icon(FlashLinkIcons.Person, contentDescription = null)
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(device.displayName, fontWeight = FontWeight.Medium)
@@ -315,7 +307,7 @@ private fun PeerCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                Icons.Rounded.Person,
+                FlashLinkIcons.Person,
                 contentDescription = null,
                 modifier = Modifier.size(38.dp),
                 tint = MaterialTheme.colorScheme.primary,
@@ -349,7 +341,7 @@ private fun EmptyFriendsCard(onPairDevice: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
-                Icons.Rounded.QrCode2,
+                FlashLinkIcons.QrCode2,
                 contentDescription = null,
                 modifier = Modifier.size(42.dp),
                 tint = MaterialTheme.colorScheme.primary,

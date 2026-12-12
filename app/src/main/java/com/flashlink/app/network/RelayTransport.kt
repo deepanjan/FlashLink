@@ -83,6 +83,15 @@ internal class RelayTransport(
         return connection.send(route)
     }
 
+    /** True when the relay currently has a live, registered connection for this peer. */
+    fun isLive(peer: PeerProfile): Boolean {
+        val targetUrl = peer.relayUrl?.takeIf { it.isNotBlank() }
+            ?: repository.relayUrl.value.takeIf { it.isNotBlank() }
+            ?: return false
+        val normalizedUrl = normalizeRelayUrl(targetUrl) ?: return false
+        return connections[normalizedUrl]?.isConnected() == true
+    }
+
     fun stop() {
         stopped = true
         connections.values.forEach { it.close() }
@@ -109,6 +118,8 @@ internal class RelayTransport(
         private val reconnectScheduled = AtomicBoolean(false)
         private val closed = AtomicBoolean(false)
         private val socket = AtomicReference<WebSocket?>(null)
+
+        fun isConnected(): Boolean = connected.get() && socket.get() != null
 
         fun connect() {
             if (closed.get() || stopped || connected.get()) return

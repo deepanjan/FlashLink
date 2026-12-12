@@ -69,6 +69,8 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 data = Uri.parse("flashlink://widget/messages/$widgetId")
             }
+            // `setRemoteAdapter` is the only list binding that works back to API 26.
+            @Suppress("DEPRECATION")
             views.setRemoteAdapter(R.id.widget_messages, serviceIntent)
             views.setEmptyView(R.id.widget_messages, R.id.widget_empty)
             if (messages.isNotEmpty()) {

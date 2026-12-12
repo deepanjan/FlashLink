@@ -1,8 +1,6 @@
 package com.flashlink.app.ui.screens
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,13 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -53,6 +46,7 @@ import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.RetentionPolicy
 import com.flashlink.app.network.RelayEndpoint
 import com.flashlink.app.service.MessageNotifications
+import com.flashlink.app.ui.FlashLinkIcons
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -82,7 +76,7 @@ fun SettingsScreen(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(FlashLinkIcons.ArrowBack, contentDescription = "Back")
                     }
                 },
             )
@@ -108,7 +102,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        Icons.Rounded.Storage,
+                        FlashLinkIcons.Storage,
                         contentDescription = null,
                         modifier = Modifier.size(36.dp),
                         tint = MaterialTheme.colorScheme.primary,
@@ -132,7 +126,7 @@ fun SettingsScreen(
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Schedule, contentDescription = null)
+                        Icon(FlashLinkIcons.Schedule, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "Message retention",
@@ -170,7 +164,7 @@ fun SettingsScreen(
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Cloud, contentDescription = null)
+                        Icon(FlashLinkIcons.Cloud, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "Internet relay",
@@ -224,7 +218,7 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (relayUrl.isNotBlank()) {
                             Icon(
-                                Icons.Rounded.CheckCircle,
+                                FlashLinkIcons.CheckCircle,
                                 contentDescription = null,
                                 tint = if (relayConnected) {
                                     MaterialTheme.colorScheme.primary
@@ -264,7 +258,7 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Rounded.DeleteSweep,
+                            FlashLinkIcons.DeleteSweep,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                         )
@@ -290,7 +284,7 @@ fun SettingsScreen(
                             contentColor = MaterialTheme.colorScheme.onError,
                         ),
                     ) {
-                        Icon(Icons.Rounded.DeleteSweep, contentDescription = null)
+                        Icon(FlashLinkIcons.DeleteSweep, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("Wipe now")
                     }
@@ -320,7 +314,7 @@ fun SettingsScreen(
     if (showWipeConfirmation) {
         AlertDialog(
             onDismissRequest = { showWipeConfirmation = false },
-            icon = { Icon(Icons.Rounded.DeleteSweep, contentDescription = null) },
+            icon = { Icon(FlashLinkIcons.DeleteSweep, contentDescription = null) },
             title = { Text("Wipe all messages?") },
             text = {
                 Text(

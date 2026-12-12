@@ -27,7 +27,6 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.Base64
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -120,7 +119,20 @@ class LanTransport(private val repository: AppRepository) {
             liveConnection.writeFrame(frame)
             return
         }
-        if (relayTransport.send(peer, frame)) return
+        if (relayTransport.send(peer, frame)) {
+            // The relay accepted the route, but it may still be offline. Try the local
+            // network in the background so friends on the same Wi-Fi are not blocked by
+            // an unreachable relay. Duplicate deliveries are de-duplicated by message id.
+            if (!relayTransport.isLive(peer) && connections[peer.id]?.isAlive != true) {
+                executor.execute {
+                    runCatching {
+                        val fallback = ensureConnection(peer)
+                        fallback.writeFrame(frame)
+                    }
+                }
+            }
+            return
+        }
         val connection = ensureConnection(peer)
         connection.writeFrame(frame)
     }
