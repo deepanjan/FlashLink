@@ -15,11 +15,13 @@ import com.flashlink.app.ui.screens.ChatScreen
 import com.flashlink.app.ui.screens.HomeScreen
 import com.flashlink.app.ui.screens.PairScreen
 import com.flashlink.app.ui.screens.QrScannerScreen
+import com.flashlink.app.ui.screens.SettingsScreen
 
 private object Routes {
     const val Home = "home"
     const val Pair = "pair"
     const val Scanner = "scanner"
+    const val Settings = "settings"
     const val Chat = "chat/{peerId}"
 
     fun chat(peerId: String) = "chat/$peerId"
@@ -29,6 +31,8 @@ private object Routes {
 fun FlashLinkApp(
     repository: AppRepository,
     initialPairCode: String? = null,
+    initialPeerId: String? = null,
+    peerNavigationVersion: Int = 0,
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
@@ -52,6 +56,14 @@ fun FlashLinkApp(
         }
     }
 
+    LaunchedEffect(initialPeerId, peerNavigationVersion) {
+        val peerId = initialPeerId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (repository.peers.value.none { it.id == peerId }) return@LaunchedEffect
+        navController.navigate(Routes.chat(peerId)) {
+            launchSingleTop = true
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = Routes.Home,
@@ -61,6 +73,14 @@ fun FlashLinkApp(
                 repository = repository,
                 onOpenPeer = { peerId -> navController.navigate(Routes.chat(peerId)) },
                 onPairDevice = { navController.navigate(Routes.Pair) },
+                onOpenSettings = { navController.navigate(Routes.Settings) },
+            )
+        }
+
+        composable(Routes.Settings) {
+            SettingsScreen(
+                repository = repository,
+                onBack = { navController.popBackStack() },
             )
         }
 

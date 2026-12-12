@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -25,6 +27,8 @@ class AppRepository(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences("flashlink", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistenceMutex = Mutex()
+    private val deliveryLock = Any()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -47,8 +51,17 @@ class AppRepository(context: Context) {
     private val _connectedPeerIds = MutableStateFlow<Set<String>>(emptySet())
     val connectedPeerIds: StateFlow<Set<String>> = _connectedPeerIds.asStateFlow()
 
+    private val _retentionPolicy = MutableStateFlow(loadRetentionPolicy())
+    val retentionPolicy: StateFlow<RetentionPolicy> = _retentionPolicy.asStateFlow()
+
     private val outboundChannel = Channel<ChatMessage>(Channel.UNLIMITED)
     val outboundMessages = outboundChannel.receiveAsFlow()
+
+    private val incomingChannel = Channel<ChatMessage>(Channel.UNLIMITED)
+    val incomingMessages = incomingChannel.receiveAsFlow()
+
+    private val deliveryChannel = Channel<ChatMessage>(Channel.UNLIMITED)
+    val deliveryEvents = deliveryChannel.receiveAsFlow()
 
     init {
         scope.launch {
@@ -57,6 +70,9 @@ class AppRepository(context: Context) {
                 (currentMessages + loadedMessages)
                     .distinctBy { it.id }
                     .sortedBy { it.createdAt }
+            }
+            if (_retentionPolicy.value == RetentionPolicy.AUTO_DELETE_7_DAYS) {
+                cleanupExpiredMessages()
             }
         }
     }
@@ -67,6 +83,41 @@ class AppRepository(context: Context) {
         preferences.edit().putString(Keys.deviceName, cleanName).apply()
         _identity.value = updated
     }
+
+    fun setRetentionPolicy(policy: RetentionPolicy) {
+        preferences.edit().putString(Keys.retentionPolicy, policy.name).apply()
+        _retentionPolicy.value = policy
+        if (policy == RetentionPolicy.AUTO_DELETE_7_DAYS) {
+            cleanupExpiredMessages()
+        }
+    }
+
+    fun cleanupExpiredMessages(): Int {
+        if (_retentionPolicy.value != RetentionPolicy.AUTO_DELETE_7_DAYS) return 0
+        val cutoff = System.currentTimeMillis() -
+            RetentionPolicy.AUTO_DELETE_7_DAYS.retentionMillis!!
+        val expired = _messages.value.filter { it.createdAt < cutoff }
+        if (expired.isNotEmpty()) {
+            _messages.update { messages -> messages.filterNot { it.createdAt < cutoff } }
+            persistMessages()
+        }
+        val retainedPaths = _messages.value.mapNotNull { it.mediaPath }.toSet()
+        expired.mapNotNull { it.mediaPath }
+            .filterNot { it in retainedPaths }
+            .forEach { mediaStorage.deleteMedia(it) }
+        mediaStorage.deleteUnreferenced(retainedPaths, cutoff)
+        return expired.size
+    }
+
+    suspend fun clearAllMessages() {
+        _messages.value = emptyList()
+        mediaStorage.clearAll()
+        persistenceMutex.withLock {
+            messageStore.write(emptyList())
+        }
+    }
+
+    fun storageUsageBytes(): Long = mediaStorage.storageUsageBytes() + messageStore.sizeBytes()
 
     fun createPairingInvite(): PairingInvite {
         val current = _identity.value
@@ -226,25 +277,32 @@ class AppRepository(context: Context) {
     }
 
     fun receiveIncoming(message: ChatMessage) {
-        _messages.update { existing ->
-            if (existing.any { it.id == message.id }) existing else existing + message
-        }
+        val isNew = _messages.value.none { it.id == message.id }
+        if (!isNew) return
+        _messages.update { existing -> existing + message }
         persistMessages()
+        incomingChannel.trySend(message)
     }
 
     fun markDelivery(messageId: String, state: DeliveryState) {
-        var changed = false
-        _messages.update { messages ->
-            messages.map { message ->
-                if (message.id == messageId && message.deliveryState != state) {
-                    changed = true
-                    message.copy(deliveryState = state)
-                } else {
-                    message
-                }
+        val updated = synchronized(deliveryLock) {
+            val current = _messages.value.firstOrNull { it.id == messageId }
+                ?: return@synchronized null
+            if (current.deliveryState == state) return@synchronized null
+            if (current.deliveryState == DeliveryState.DELIVERED) return@synchronized null
+            if (current.deliveryState == DeliveryState.FAILED &&
+                state == DeliveryState.SENT
+            ) {
+                return@synchronized null
             }
-        }
-        if (changed) persistMessages()
+            val next = current.copy(deliveryState = state)
+            _messages.update { messages ->
+                messages.map { message -> if (message.id == messageId) next else message }
+            }
+            next
+        } ?: return
+        persistMessages()
+        deliveryChannel.trySend(updated)
     }
 
     fun messagesFor(peerId: String): List<ChatMessage> =
@@ -273,12 +331,17 @@ class AppRepository(context: Context) {
         )
         _messages.update { it + message }
         persistMessages()
+        deliveryChannel.trySend(message)
         outboundChannel.trySend(message)
         return message
     }
 
     private fun persistMessages() {
-        scope.launch { messageStore.write(_messages.value) }
+        scope.launch {
+            persistenceMutex.withLock {
+                messageStore.write(_messages.value)
+            }
+        }
     }
 
     private fun savePeers() {
@@ -302,10 +365,18 @@ class AppRepository(context: Context) {
         return runCatching { json.decodeFromString<List<PeerProfile>>(raw) }.getOrDefault(emptyList())
     }
 
+    private fun loadRetentionPolicy(): RetentionPolicy {
+        val stored = preferences.getString(Keys.retentionPolicy, null)
+            ?: return RetentionPolicy.AUTO_DELETE_7_DAYS
+        return runCatching { RetentionPolicy.valueOf(stored) }
+            .getOrDefault(RetentionPolicy.AUTO_DELETE_7_DAYS)
+    }
+
     private object Keys {
         const val deviceId = "device_id"
         const val deviceName = "device_name"
         const val deviceSecret = "device_secret"
         const val peers = "paired_peers"
+        const val retentionPolicy = "retention_policy"
     }
 }

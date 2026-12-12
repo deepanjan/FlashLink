@@ -9,9 +9,11 @@ FlashLink is a native Android app for private, instant communication between pai
 - Send text, voice notes, and photos.
 - Receive messages in real time over encrypted local TCP sockets.
 - Persist chat history and media locally in the app's private storage.
-- Show delivery state (sending, sent, delivered, or failed).
+- Show delivery state (sending, sent, delivered, or failed) in the app, notification shade, and lock screen.
 - Run a persistent foreground service so the app can keep receiving messages.
-- Use a home-screen widget for fast text, voice, or photo actions.
+- Use a home-screen widget that shows a scrollable sequence of sender-labelled messages, including photo thumbnails and voice-note playback.
+- Send text, record voice notes, or select a photo from the home-screen widget without navigating into the main app.
+- Choose seven-day automatic deletion or keep-until-manual storage, and manually wipe all text and media.
 - Rename this device and see nearby paired/unpaired devices.
 
 ## Technology
@@ -31,9 +33,9 @@ FlashLink is a native Android app for private, instant communication between pai
 app/src/main/java/com/flashlink/app/
 ├── data/       Local identity, peer profiles, message/media storage
 ├── network/    Pairing codec, AES-GCM, discovery, wire protocol, transport
-├── service/    Foreground connectivity service and notifications
+├── service/    Foreground connectivity service and message notifications
 ├── ui/         Compose screens, theme, QR and voice helpers
-└── widget/     Home-screen widget and quick-message sheet
+└── widget/     Message list, widget composers, recording, and playback
 ```
 
 ## Build prerequisites
@@ -71,14 +73,25 @@ Each pairing code contains a random 256-bit device secret. After the authenticat
 
 - **Camera:** scan a friend's pairing QR code.
 - **Microphone:** record voice messages.
-- **Notifications:** show the foreground connectivity notification.
+- **Notifications:** show incoming messages, delivery status, and the foreground connectivity notification.
 - **Internet/network state:** communicate with nearby devices.
 
 No contacts, location, phone identity, or cloud-storage permission is requested.
 
 ## Widget behavior
 
-Android home-screen widgets cannot directly host every interactive Compose control. FlashLink's widget therefore shows the latest conversation and provides **Type**, **Voice**, and **Photo** buttons. Each button opens a lightweight quick-message sheet over the home screen, where the message can be composed and sent.
+The widget uses Android's native `RemoteViews` collection API to show an ordered, scrollable sequence of recent messages. Every row identifies its sender and time; photo messages render a local thumbnail, and voice notes have a playback button that starts audio without opening the app. The number of visible rows naturally follows the widget's current height.
+
+**Voice** starts or stops a widget-owned foreground recording service, and **Photo** opens Android's system photo picker. Android does not support editable `EditText` views inside standard home-screen widgets, so **Type** opens a compact floating composer over the home screen and returns immediately after sending. None of these widget actions navigates to the main activity.
+
+## Retention
+
+The **Privacy & storage** screen offers two policies:
+
+- **Delete after 7 days:** text messages and their photo or voice-note files are removed automatically.
+- **Keep until manually wiped:** messages and media remain until **Wipe now** is confirmed.
+
+The same manual wipe also removes orphaned media files. Paired friends and their copies of received messages are not affected.
 
 ## Current MVP boundaries
 
@@ -94,4 +107,4 @@ Android home-screen widgets cannot directly host every interactive Compose contr
 .\gradlew.bat testDebugUnitTest
 ```
 
-The local unit tests cover pairing-code round trips, malformed codes, and authenticated encryption.
+The local unit tests cover pairing-code round trips, malformed codes, authenticated encryption, and seven-day retention behavior.

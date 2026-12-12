@@ -1,5 +1,6 @@
 package com.flashlink.app.network
 
+import android.media.MediaMetadataRetriever
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.ChatMessage
 import com.flashlink.app.data.DeliveryState
@@ -309,7 +310,17 @@ class LanTransport(private val repository: AppRepository) {
                         scope.launch {
                             val extension = if (kind == MessageKind.IMAGE) "jpg" else "m4a"
                             val file = repository.mediaStorage.saveReceived(frame.messageId, plainText, extension)
-                            repository.receiveIncoming(incoming.copy(mediaPath = file.absolutePath))
+                            val durationMs = if (kind == MessageKind.AUDIO) {
+                                readAudioDuration(file.absolutePath)
+                            } else {
+                                0L
+                            }
+                            repository.receiveIncoming(
+                                incoming.copy(
+                                    mediaPath = file.absolutePath,
+                                    durationMs = durationMs,
+                                ),
+                            )
                         }
                     }
 
@@ -363,6 +374,20 @@ class LanTransport(private val repository: AppRepository) {
         if (!file.exists()) throw IOException("Media file is missing")
         if (file.length() > NetworkConstants.MaxPlaintextBytes) throw IOException("Media file is too large")
         return file.readBytes()
+    }
+
+    private fun readAudioDuration(path: String): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(path)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private fun discoverySendLoop() {

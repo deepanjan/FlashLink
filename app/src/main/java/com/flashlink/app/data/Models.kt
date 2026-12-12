@@ -18,6 +18,17 @@ enum class DeliveryState {
 }
 
 @Serializable
+enum class RetentionPolicy(val retentionMillis: Long?) {
+    AUTO_DELETE_7_DAYS(7L * 24L * 60L * 60L * 1_000L),
+    KEEP_UNTIL_MANUAL(null);
+
+    fun shouldDelete(createdAt: Long, now: Long = System.currentTimeMillis()): Boolean {
+        val lifetime = retentionMillis ?: return false
+        return createdAt < now - lifetime
+    }
+}
+
+@Serializable
 data class DeviceIdentity(
     val id: String,
     val displayName: String,

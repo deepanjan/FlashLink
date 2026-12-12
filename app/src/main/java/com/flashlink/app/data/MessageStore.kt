@@ -36,4 +36,6 @@ class MessageStore(private val file: File) {
             }
         }
     }
+
+    fun sizeBytes(): Long = if (file.exists()) file.length() else 0L
 }

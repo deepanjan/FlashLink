@@ -4,11 +4,32 @@
     <string name="widget_title">FlashLink</string>
     <string name="widget_type">Type</string>
     <string name="widget_voice">Voice</string>
+    <string name="widget_stop">Stop</string>
     <string name="widget_photo">Photo</string>
-    <string name="widget_choose_friend">Choose a friend to start a flash message</string>
+    <string name="widget_photo_description">Photo message</string>
     <string name="widget_ready">Ready</string>
+    <string name="widget_no_messages">No messages yet</string>
+    <string name="widget_loading">Loading messages…</string>
+    <string name="widget_no_friends">No friends</string>
+    <string name="widget_play_voice">▶</string>
+    <plurals name="widget_connected_count">
+        <item quantity="one">%1$d online</item>
+        <item quantity="other">%1$d online</item>
+    </plurals>
+    <plurals name="widget_local_count">
+        <item quantity="one">%1$d paired</item>
+        <item quantity="other">%1$d paired</item>
+    </plurals>
     <string name="notification_channel_name">FlashLink connectivity</string>
     <string name="notification_channel_description">Keeps paired devices connected on your local network</string>
+    <string name="notification_messages_channel_name">Incoming messages</string>
+    <string name="notification_messages_channel_description">Shows incoming text, photo, and voice messages</string>
+    <string name="notification_delivery_channel_name">Delivery status</string>
+    <string name="notification_delivery_channel_description">Shows whether a message is sending, sent, delivered, or failed</string>
+    <string name="notification_widget_recording_channel_name">Widget voice recording</string>
+    <string name="notification_widget_recording_channel_description">Keeps a voice note recording started from the home-screen widget</string>
+    <string name="notification_widget_playback_channel_name">Widget voice playback</string>
+    <string name="notification_widget_playback_channel_description">Plays a voice note selected in the home-screen widget</string>
     <string name="notification_title">FlashLink is ready</string>
     <string name="notification_text">Connected to your local network</string>
 </resources>

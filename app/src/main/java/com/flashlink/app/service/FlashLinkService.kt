@@ -49,6 +49,16 @@ class FlashLinkService : Service() {
 
         startTransportWithRetry()
         scope.launch {
+            repository.incomingMessages.collect { message ->
+                MessageNotifications.showIncoming(this@FlashLinkService, repository, message)
+            }
+        }
+        scope.launch {
+            repository.deliveryEvents.collect { message ->
+                MessageNotifications.showDeliveryStatus(this@FlashLinkService, repository, message)
+            }
+        }
+        scope.launch {
             repository.outboundMessages.collect { message ->
                 runCatching { transport.sendMessage(message) }
                     .onSuccess { repository.markDelivery(message.id, DeliveryState.SENT) }
@@ -72,6 +82,12 @@ class FlashLinkService : Service() {
             while (isActive) {
                 delay(15_000L)
                 repository.pruneNearbyDevices()
+            }
+        }
+        scope.launch {
+            while (isActive) {
+                repository.cleanupExpiredMessages()
+                delay(60 * 60_000L)
             }
         }
     }

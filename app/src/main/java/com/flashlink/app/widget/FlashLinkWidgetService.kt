@@ -1,0 +1,191 @@
+package com.flashlink.app.widget
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import android.view.View
+import android.widget.RemoteViews
+import android.widget.RemoteViewsService
+import com.flashlink.app.FlashLinkApplication
+import com.flashlink.app.R
+import com.flashlink.app.data.AppRepository
+import com.flashlink.app.data.ChatMessage
+import com.flashlink.app.data.MessageKind
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+
+class FlashLinkWidgetService : RemoteViewsService() {
+    override fun onCreate() {
+        super.onCreate()
+    }
+
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
+        return FlashLinkViewsFactory(applicationContext)
+    }
+}
+
+private class FlashLinkViewsFactory(
+    private val context: android.content.Context,
+) : RemoteViewsService.RemoteViewsFactory {
+    private lateinit var repository: AppRepository
+    private var messages: List<ChatMessage> = emptyList()
+    private val thumbnailCache = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+
+    override fun onCreate() {
+        repository = (context.applicationContext as FlashLinkApplication).repository
+        refresh()
+    }
+
+    override fun onDataSetChanged() {
+        refresh()
+    }
+
+    override fun getCount(): Int = messages.size
+
+    override fun getViewAt(position: Int): RemoteViews {
+        val message = messages.getOrNull(position) ?: return getLoadingView()
+        val peer = repository.getPeer(message.peerId)
+        val outgoing = message.senderId == repository.identity.value.id
+        val senderName = if (outgoing) {
+            "You${peer?.displayName?.let { " → $it" }.orEmpty()}"
+        } else {
+            peer?.displayName ?: "Friend"
+        }
+
+        val views = RemoteViews(context.packageName, R.layout.widget_message_row)
+        views.setTextViewText(R.id.widget_message_sender, senderName)
+        views.setTextViewText(
+            R.id.widget_message_time,
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.createdAt)),
+        )
+
+        when (message.kind) {
+            MessageKind.TEXT -> {
+                views.setViewVisibility(R.id.widget_message_text, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_message_image, View.GONE)
+                views.setViewVisibility(R.id.widget_message_audio, View.GONE)
+                views.setTextViewText(R.id.widget_message_text, message.text)
+            }
+
+            MessageKind.IMAGE -> {
+                views.setViewVisibility(R.id.widget_message_text, View.GONE)
+                views.setViewVisibility(R.id.widget_message_image, View.VISIBLE)
+                views.setViewVisibility(R.id.widget_message_audio, View.GONE)
+                val thumbnail = thumbnail(message)
+                if (thumbnail != null) {
+                    views.setImageViewBitmap(R.id.widget_message_image, thumbnail)
+                } else {
+                    views.setImageViewResource(R.id.widget_message_image, R.drawable.ic_flashlink_logo)
+                }
+            }
+
+            MessageKind.AUDIO -> {
+                views.setViewVisibility(R.id.widget_message_text, View.GONE)
+                views.setViewVisibility(R.id.widget_message_image, View.GONE)
+                views.setViewVisibility(R.id.widget_message_audio, View.VISIBLE)
+                views.setTextViewText(
+                    R.id.widget_message_audio_duration,
+                    formatDuration(message.durationMs),
+                )
+                val mediaPath = message.mediaPath
+                if (mediaPath != null) {
+                    val playIntent = Intent(context, WidgetPlaybackService::class.java).apply {
+                        action = WidgetPlaybackService.ActionPlay
+                        putExtra(WidgetPlaybackService.ExtraPath, mediaPath)
+                    }
+                    val playPendingIntent = android.app.PendingIntent.getForegroundService(
+                        context,
+                        message.id.hashCode(),
+                        playIntent,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+                    )
+                    views.setOnClickPendingIntent(R.id.widget_message_audio_play, playPendingIntent)
+                }
+            }
+        }
+
+        return views
+    }
+
+    override fun getLoadingView(): RemoteViews =
+        RemoteViews(context.packageName, R.layout.widget_message_loading)
+
+    override fun getViewTypeCount(): Int = 1
+
+    override fun getItemId(position: Int): Long =
+        messages.getOrNull(position)?.id?.hashCode()?.toLong() ?: position.toLong()
+
+    override fun hasStableIds(): Boolean = true
+
+    override fun onDestroy() {
+        thumbnailCache.evictAll()
+    }
+
+    private fun refresh() {
+        messages = repository.messages.value
+            .sortedBy { it.createdAt }
+            .takeLast(100)
+    }
+
+    private fun thumbnail(message: ChatMessage): Bitmap? {
+        val path = message.mediaPath ?: return null
+        thumbnailCache.get(path)?.let { return it }
+        val file = File(path)
+        if (!file.exists()) return null
+
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val sampleSize = calculateSampleSize(bounds.outWidth, bounds.outHeight, 480, 280)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeFile(path, options) ?: return null
+            val cropped = cropCenter(decoded, 320, 180)
+            if (cropped !== decoded) decoded.recycle()
+            thumbnailCache.put(path, cropped)
+            cropped
+        }.getOrNull()
+    }
+
+    private fun calculateSampleSize(width: Int, height: Int, targetWidth: Int, targetHeight: Int): Int {
+        var sampleSize = 1
+        while (width / sampleSize > targetWidth * 2 || height / sampleSize > targetHeight * 2) {
+            sampleSize *= 2
+        }
+        return sampleSize
+    }
+
+    private fun cropCenter(source: Bitmap, targetWidth: Int, targetHeight: Int): Bitmap {
+        val sourceRatio = source.width.toFloat() / source.height.toFloat()
+        val targetRatio = targetWidth.toFloat() / targetHeight.toFloat()
+        val cropWidth: Int
+        val cropHeight: Int
+        if (sourceRatio > targetRatio) {
+            cropHeight = source.height
+            cropWidth = (source.height * targetRatio).toInt()
+        } else {
+            cropWidth = source.width
+            cropHeight = (source.width / targetRatio).toInt()
+        }
+        val left = ((source.width - cropWidth) / 2).coerceAtLeast(0)
+        val top = ((source.height - cropHeight) / 2).coerceAtLeast(0)
+        return Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
+    }
+
+    private fun formatDuration(durationMs: Long): String {
+        if (durationMs <= 0L) return "Voice note"
+        val totalSeconds = durationMs / 1_000
+        return String.format(
+            java.util.Locale.getDefault(),
+            "Voice note • %d:%02d",
+            totalSeconds / 60,
+            totalSeconds % 60,
+        )
+    }
+}

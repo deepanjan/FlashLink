@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -61,6 +62,7 @@ fun HomeScreen(
     repository: AppRepository,
     onOpenPeer: (String) -> Unit,
     onPairDevice: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val identity by repository.identity.collectAsStateWithLifecycle()
@@ -91,6 +93,9 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Rounded.Settings, contentDescription = "Privacy and storage settings")
+                    }
                     IconButton(onClick = onPairDevice) {
                         Icon(Icons.Rounded.QrCode2, contentDescription = "Pair a device")
                     }
