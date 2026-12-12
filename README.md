@@ -1,13 +1,13 @@
 # FlashLink
 
-FlashLink is a native Android app for private, instant communication between paired friends on the same local network. It has no account, cloud backend, analytics, or advertising.
+FlashLink is a native Android app for private, instant communication between paired friends on the same Wi-Fi network or over the internet through an optional encrypted relay. It has no account, analytics, or advertising, and the relay never receives a message key.
 
-## MVP features
+## Features
 
-- Pair friends with a QR code, a shared pairing code, or a copied `FL1…` code.
+- Pair friends with a QR code, a shared pairing code, a copied `FL1…` code, or a QR image already saved in the phone's photo library.
 - Discover other FlashLink devices broadcasting on the current Wi-Fi.
 - Send text, voice notes, and photos.
-- Receive messages in real time over encrypted local TCP sockets.
+- Receive messages in real time over encrypted local TCP sockets, or over an internet relay when the phones are on mobile data or different networks.
 - Persist chat history and media locally in the app's private storage.
 - Show delivery state (sending, sent, delivered, or failed) in the app, notification shade, and lock screen.
 - Run a persistent foreground service so the app can keep receiving messages.
@@ -22,9 +22,11 @@ FlashLink is a native Android app for private, instant communication between pai
 - Jetpack Compose + Material 3
 - Kotlin Coroutines and StateFlow
 - Kotlin Serialization
-- CameraX + ML Kit for QR scanning
+- CameraX + ML Kit for live QR scanning and gallery-image QR scanning
 - ZXing for QR generation
 - Coil for local image rendering
+- AndroidX Media3 (ExoPlayer) for voice-note playback in the app and the widget
+- OkHttp WebSockets for the optional internet relay
 - Raw TCP/UDP sockets with AES-256-GCM payload encryption
 
 ## Project layout
@@ -32,10 +34,15 @@ FlashLink is a native Android app for private, instant communication between pai
 ```text
 app/src/main/java/com/flashlink/app/
 ├── data/       Local identity, peer profiles, message/media storage
-├── network/    Pairing codec, AES-GCM, discovery, wire protocol, transport
+├── network/    Pairing codec, AES-GCM, discovery, wire protocol, transports
 ├── service/    Foreground connectivity service and message notifications
 ├── ui/         Compose screens, theme, QR and voice helpers
 └── widget/     Message list, widget composers, recording, and playback
+
+relay/
+├── src/main/java/com/flashlink/relay/   Dependency-free Java 17 WebSocket relay
+├── src/test/java/com/flashlink/relay/   Standalone relay integration test
+└── Dockerfile                           Container image for the relay
 ```
 
 ## Build prerequisites
@@ -54,10 +61,10 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## First-time pairing
 
-1. Put both phones on the same Wi-Fi network.
+1. Put both phones on the same Wi-Fi network, or configure an internet relay (see below).
 2. Open FlashLink on both phones and give each device a recognizable name.
 3. On device A, open **Pair friend** and share or scan device B's code (the direction can be reversed).
-4. On device B, scan device A's QR code or paste the code.
+4. On device B, scan device A's QR code, choose **Gallery** and scan a saved QR image, or paste the code.
 5. Both apps now list each other as a friend.
 
 Each pairing code contains a random 256-bit device secret. After the authenticated local handshake, both devices derive a separate 256-bit key for that friendship. Device and pair secrets are stored only in the apps' private storage, and message payloads are encrypted with AES-256-GCM before they cross the network.
@@ -69,12 +76,37 @@ Each pairing code contains a random 256-bit device secret. After the authenticat
 - A paired peer authenticates with the shared secret before exchanging messages.
 - If a phone's local IP changes, discovery updates the paired peer's current address.
 
+## Internet / mobile-data support (optional relay)
+
+Cellular networks normally hide each phone behind carrier NAT, so two phones cannot open a direct TCP connection to each other. FlashLink therefore supports an optional WebSocket relay:
+
+- The relay routes **already encrypted** bytes only. It never receives the device secret or the per-friend message key, and it keeps no message history. Each phone registers with a random relay token that is unrelated to its messaging keys.
+- Open **Settings → Internet relay** and enter the relay address on both phones, for example `wss://relay.example.com`. A plain host name such as `relay.example.com` is accepted and converted to `wss://`.
+- Save the relay **before** sharing the pairing code. The QR/manual pairing code then carries the relay address automatically, so the same pairing method works over mobile data.
+- If a phone that scans the code has no relay configured yet, it adopts the relay address from the code.
+- Messages use the relay when no local socket is already established, and fall back to the local network otherwise.
+
+A deployable relay is included in [`relay/`](relay/README.md). It is a dependency-free Java 17 WebSocket server with a `/health` endpoint, bounded in-memory offline queue, and a `Dockerfile`. A minimal deployment looks like this:
+
+```bash
+docker build -t flashlink-relay ./relay
+docker run -d --name flashlink-relay -p 8080:8080 flashlink-relay
+```
+
+Terminate TLS in front of it (for example with Caddy) and point both phones at `wss://your-relay-host`:
+
+```caddyfile
+relay.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
 ## Permissions
 
 - **Camera:** scan a friend's pairing QR code.
 - **Microphone:** record voice messages.
 - **Notifications:** show incoming messages, delivery status, and the foreground connectivity notification.
-- **Internet/network state:** communicate with nearby devices.
+- **Internet/network state:** communicate with nearby devices and with the optional relay.
 
 No contacts, location, phone identity, or cloud-storage permission is requested.
 
@@ -84,19 +116,26 @@ The widget uses Android's native `RemoteViews` collection API to show an ordered
 
 **Voice** starts or stops a widget-owned foreground recording service, and **Photo** opens Android's system photo picker. Android does not support editable `EditText` views inside standard home-screen widgets, so **Type** opens a compact floating composer over the home screen and returns immediately after sending. None of these widget actions navigates to the main activity.
 
+## Voice notes
+
+Voice notes are recorded as AAC in an MPEG-4 container and played back with AndroidX Media3 (ExoPlayer):
+
+- In the chat screen, the play/pause button prepares the file asynchronously and shows a clear error if the file is missing, empty, corrupt, or in an unsupported format.
+- In the widget, playback runs inside a foreground media-playback service so it keeps working when the app is not in the foreground.
+
 ## Retention
 
-The **Privacy & storage** screen offers two policies:
+The **Settings** screen offers two policies:
 
 - **Delete after 7 days:** text messages and their photo or voice-note files are removed automatically.
 - **Keep until manually wiped:** messages and media remain until **Wipe now** is confirmed.
 
 The same manual wipe also removes orphaned media files. Paired friends and their copies of received messages are not affected.
 
-## Current MVP boundaries
+## Current boundaries
 
-- Both devices need access to the same non-isolated Wi-Fi or Ethernet network. Guest Wi-Fi and networks that block peer traffic may not work.
-- There is no internet relay, so communication stops when the local network is unavailable.
+- Local Wi-Fi/Ethernet and the optional relay are both supported, but the relay must be deployed by the user; the app does not ship with a hosted server.
+- The relay still sees connection metadata (IP address, timing, and inbox identifiers), even though it cannot read message contents.
 - Pairing trusts the first code shared by a friend. There is no contact-key verification screen yet.
 - Background behavior is tuned for modern Android foreground-service rules and may still require the user to keep the app installed and notifications enabled.
 - Media is stored unencrypted at rest in Android's app-private directory; in-transit payloads are encrypted.
@@ -107,4 +146,12 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 .\gradlew.bat testDebugUnitTest
 ```
 
-The local unit tests cover pairing-code round trips, malformed codes, authenticated encryption, and seven-day retention behavior.
+The local unit tests cover pairing-code round trips (including relay fields and legacy codes), malformed codes, authenticated encryption, relay endpoint validation, relay inbox derivation, and seven-day retention behavior.
+
+The relay has its own standalone integration test:
+
+```powershell
+.\gradlew.bat relayTest
+```
+
+It starts the relay, checks `/health`, queues a route for an offline inbox, and verifies online and offline delivery.

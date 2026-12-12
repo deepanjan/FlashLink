@@ -79,6 +79,11 @@ class FlashLinkService : Service() {
             }
         }
         scope.launch {
+            repository.relayUrl.collect { url ->
+                transport.setRelayUrl(url)
+            }
+        }
+        scope.launch {
             while (isActive) {
                 delay(15_000L)
                 repository.pruneNearbyDevices()

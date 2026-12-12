@@ -1,5 +1,7 @@
 package com.flashlink.app.network
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -62,4 +64,13 @@ internal object WireProtocol {
             null
         }
     }
+
+    fun encodeFrame(frame: NetworkFrame): ByteArray {
+        val output = ByteArrayOutputStream()
+        writeFrame(DataOutputStream(output), frame)
+        return output.toByteArray()
+    }
+
+    fun decodeFrame(bytes: ByteArray): NetworkFrame? =
+        runCatching { readFrame(DataInputStream(ByteArrayInputStream(bytes))) }.getOrNull()
 }

@@ -44,6 +44,8 @@ data class PeerProfile(
     val secret: String,
     val bootstrapSecret: String? = null,
     val lastSeenAt: Long = 0L,
+    val relayUrl: String? = null,
+    val relayInbox: String? = null,
 )
 
 @Serializable
@@ -63,6 +65,8 @@ data class PairingInvite(
     val host: String,
     val port: Int,
     val secret: String,
+    val relayUrl: String? = null,
+    val relayInbox: String? = null,
 )
 
 @Serializable

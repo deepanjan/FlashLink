@@ -69,6 +69,8 @@ fun HomeScreen(
     val peers by repository.peers.collectAsStateWithLifecycle()
     val nearby by repository.nearbyDevices.collectAsStateWithLifecycle()
     val connectedIds by repository.connectedPeerIds.collectAsStateWithLifecycle()
+    val relayUrl by repository.relayUrl.collectAsStateWithLifecycle()
+    val relayConnected by repository.relayConnected.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
     var showNameDialog by remember { mutableStateOf(false) }
     val nearbyOnly = remember(nearby, peers) {
@@ -86,7 +88,7 @@ fun HomeScreen(
                     Column {
                         Text("FlashLink", fontWeight = FontWeight.Bold)
                         Text(
-                            text = "Private messaging on your local network",
+                            text = "Private messaging on your network",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -94,7 +96,7 @@ fun HomeScreen(
                 },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "Privacy and storage settings")
+                        Icon(Icons.Rounded.Settings, contentDescription = "FlashLink settings")
                     }
                     IconButton(onClick = onPairDevice) {
                         Icon(Icons.Rounded.QrCode2, contentDescription = "Pair a device")
@@ -147,6 +149,17 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
+                            if (relayUrl.isNotBlank()) {
+                                Text(
+                                    text = if (relayConnected) {
+                                        "Internet relay connected."
+                                    } else {
+                                        "Internet relay configured — connecting…"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
                         }
                         IconButton(onClick = { showNameDialog = true }) {
                             Icon(Icons.Rounded.Edit, contentDescription = "Rename this device")

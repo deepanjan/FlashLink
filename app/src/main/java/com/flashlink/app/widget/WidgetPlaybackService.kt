@@ -4,18 +4,24 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import com.flashlink.app.R
 import com.flashlink.app.service.NotificationChannels
 import java.io.File
 
 class WidgetPlaybackService : Service() {
-    private var player: MediaPlayer? = null
+    private var player: ExoPlayer? = null
+    private var playerListener: Player.Listener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -46,33 +52,47 @@ class WidgetPlaybackService : Service() {
             return
         }
         val file = File(path)
-        if (!file.exists()) {
+        if (!file.exists() || !file.isFile || file.length() == 0L) {
             stopPlayback()
             return
         }
         releasePlayer()
 
-        val mediaPlayer = MediaPlayer()
-        player = mediaPlayer
-        runCatching {
-            mediaPlayer.setAudioAttributes(
+        val mediaPlayer = ExoPlayer.Builder(this)
+            .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
                     .build(),
+                true,
             )
-            mediaPlayer.setDataSource(file.absolutePath)
-            mediaPlayer.setOnPreparedListener { prepared ->
-                if (player === prepared) prepared.start()
+            .build()
+        player = mediaPlayer
+
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (player !== mediaPlayer) return
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        if (mediaPlayer.duration == 0L) stopPlayback()
+                    }
+
+                    Player.STATE_ENDED -> stopPlayback()
+                    Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
+                }
             }
-            mediaPlayer.setOnCompletionListener {
-                stopPlayback()
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (player === mediaPlayer) stopPlayback()
             }
-            mediaPlayer.setOnErrorListener { _, _, _ ->
-                stopPlayback()
-                true
-            }
-            mediaPlayer.prepareAsync()
+        }
+        playerListener = listener
+        mediaPlayer.addListener(listener)
+
+        runCatching {
+            mediaPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            mediaPlayer.prepare()
+            mediaPlayer.playWhenReady = true
         }.onFailure {
             stopPlayback()
         }
@@ -87,6 +107,10 @@ class WidgetPlaybackService : Service() {
     private fun releasePlayer() {
         val activePlayer = player ?: return
         player = null
+        playerListener?.let { listener ->
+            runCatching { activePlayer.removeListener(listener) }
+        }
+        playerListener = null
         runCatching { activePlayer.stop() }
         runCatching { activePlayer.release() }
     }

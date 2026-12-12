@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Storage
@@ -28,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.RetentionPolicy
+import com.flashlink.app.network.RelayEndpoint
 import com.flashlink.app.service.MessageNotifications
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -62,6 +66,10 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val policy by repository.retentionPolicy.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
+    val relayUrl by repository.relayUrl.collectAsStateWithLifecycle()
+    val relayConnected by repository.relayConnected.collectAsStateWithLifecycle()
+    var relayInput by remember(relayUrl) { mutableStateOf(relayUrl) }
+    var relayError by remember { mutableStateOf<String?>(null) }
     var storageRevision by remember { mutableIntStateOf(0) }
     val storageBytes = remember(messages, policy, storageRevision) {
         repository.storageUsageBytes()
@@ -71,7 +79,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Privacy & storage", fontWeight = FontWeight.Bold) },
+                title = { Text("Settings", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -159,6 +167,95 @@ fun SettingsScreen(
                 }
             }
 
+            Card {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Cloud, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Internet relay",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Use the same relay address on both phones to send messages over mobile data or the internet. The relay can route encrypted messages but cannot read them.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = relayInput,
+                        onValueChange = {
+                            relayInput = it
+                            relayError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Relay address") },
+                        placeholder = { Text("wss://relay.example.com") },
+                        singleLine = true,
+                        isError = relayError != null,
+                        supportingText = relayError?.let { message ->
+                            { Text(message) }
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = {
+                            if (relayInput.isBlank()) {
+                                repository.setRelayUrl("")
+                                relayError = null
+                            } else {
+                                val normalized = RelayEndpoint.fromUserInput(relayInput)
+                                if (normalized == null) {
+                                    relayError = "Enter a valid WebSocket address"
+                                } else {
+                                    repository.setRelayUrl(normalized)
+                                    relayInput = normalized
+                                    relayError = null
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Save relay")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (relayUrl.isNotBlank()) {
+                            Icon(
+                                Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = if (relayConnected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (relayConnected) "Connected" else "Waiting for relay",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Text(
+                                text = "Local network only",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Save the relay first, then share or scan the same QR pairing method as before. New pairing codes include the relay address automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -211,7 +308,7 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "FlashLink keeps all chats and media on this device. There is no cloud copy or remote message history.",
+                        text = "FlashLink keeps chats and media on this device. A relay only forwards end-to-end encrypted bytes and does not keep a message history.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

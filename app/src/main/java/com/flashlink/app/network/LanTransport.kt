@@ -39,6 +39,9 @@ class LanTransport(private val repository: AppRepository) {
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = AtomicBoolean(false)
+    private val relayTransport = RelayTransport(repository) { frame ->
+        handleIncomingFrame(frame, null)
+    }
     private val connections = ConcurrentHashMap<String, PeerConnection>()
     private val allConnections = ConcurrentHashMap.newKeySet<PeerConnection>()
     private val connectionCreationLock = Any()
@@ -65,12 +68,14 @@ class LanTransport(private val repository: AppRepository) {
 
         executor.execute(::discoverySendLoop)
         executor.execute(::discoveryReceiveLoop)
+        relayTransport.start()
     }
 
     fun stop() {
         if (!running.compareAndSet(true, false)) return
         runCatching { serverSocket?.close() }
         runCatching { discoverySocket?.close() }
+        runCatching { relayTransport.stop() }
         allConnections.forEach { connection -> runCatching { connection.close() } }
         connections.clear()
         allConnections.clear()
@@ -79,13 +84,22 @@ class LanTransport(private val repository: AppRepository) {
 
     fun connectToPeer(peerId: String) {
         val peer = repository.getPeer(peerId) ?: return
+        val relayUrl = peer.relayUrl?.takeIf { it.isNotBlank() }
+            ?: repository.relayUrl.value.takeIf { it.isNotBlank() }
+        if (relayUrl != null) {
+            relayTransport.ensureConnected(relayUrl)
+            return
+        }
         ensureConnection(peer)
+    }
+
+    fun setRelayUrl(url: String) {
+        relayTransport.setDefaultUrl(url)
     }
 
     fun sendMessage(message: ChatMessage) {
         val peer = repository.getPeer(message.peerId)
             ?: throw IOException("This friend is no longer paired")
-        val connection = ensureConnection(peer)
         val plainText = when (message.kind) {
             MessageKind.TEXT -> message.text.toByteArray(Charsets.UTF_8)
             MessageKind.IMAGE -> readMedia(message)
@@ -100,6 +114,14 @@ class LanTransport(private val repository: AppRepository) {
             contentType = message.kind.ordinal,
             payload = encrypted,
         )
+        // Prefer an already-established local socket, then the internet relay, and only
+        // open a new local connection as a fallback when no relay is configured.
+        connections[peer.id]?.takeIf { it.isAlive }?.let { liveConnection ->
+            liveConnection.writeFrame(frame)
+            return
+        }
+        if (relayTransport.send(peer, frame)) return
+        val connection = ensureConnection(peer)
         connection.writeFrame(frame)
     }
 
@@ -110,7 +132,9 @@ class LanTransport(private val repository: AppRepository) {
             connections[peer.id]?.takeIf { it.isAlive }?.let { return it }
             val connection = openClientConnection(peer)
             registerConnection(peer.id, connection)
-            executor.execute { connection.readLoop(::handleIncomingFrame) }
+            executor.execute {
+                connection.readLoop { frame, source -> handleIncomingFrame(frame, source) }
+            }
             return connection
         }
     }
@@ -283,10 +307,10 @@ class LanTransport(private val repository: AppRepository) {
         socket.soTimeout = 0
         val connection = PeerConnection(peer.id, socket, input, output, ::handleConnectionClosed)
         registerConnection(peer.id, connection)
-        connection.readLoop(::handleIncomingFrame)
+        connection.readLoop { frame, source -> handleIncomingFrame(frame, source) }
     }
 
-    private fun handleIncomingFrame(frame: NetworkFrame, connection: PeerConnection) {
+    private fun handleIncomingFrame(frame: NetworkFrame, connection: PeerConnection?) {
         val peer = repository.getPeer(frame.senderId) ?: return
         try {
             when (frame.type) {
@@ -328,16 +352,19 @@ class LanTransport(private val repository: AppRepository) {
                         "ACK".toByteArray(Charsets.UTF_8),
                         peer.secret,
                     )
-                    connection.writeFrame(
-                        NetworkFrame(
-                            type = FrameType.DELIVERY_ACK,
-                            senderId = repository.identity.value.id,
-                            messageId = frame.messageId,
-                            timestamp = System.currentTimeMillis(),
-                            contentType = 0,
-                            payload = acknowledgement,
-                        ),
+                    val acknowledgementFrame = NetworkFrame(
+                        type = FrameType.DELIVERY_ACK,
+                        senderId = repository.identity.value.id,
+                        messageId = frame.messageId,
+                        timestamp = System.currentTimeMillis(),
+                        contentType = 0,
+                        payload = acknowledgement,
                     )
+                    if (connection != null) {
+                        connection.writeFrame(acknowledgementFrame)
+                    } else {
+                        relayTransport.send(peer, acknowledgementFrame)
+                    }
                 }
 
                 FrameType.DELIVERY_ACK -> {
@@ -350,7 +377,7 @@ class LanTransport(private val repository: AppRepository) {
                 FrameType.AUTH, FrameType.AUTH_OK -> Unit
             }
         } catch (_: Exception) {
-            connection.close()
+            connection?.close()
         }
     }
 

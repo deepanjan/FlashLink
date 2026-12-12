@@ -40,6 +40,17 @@ object CryptoBox {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
+    fun deriveRelayInbox(deviceId: String, secret: String): String {
+        val keyBytes = Base64.getUrlDecoder().decode(secret)
+        require(keyBytes.size == KeySize) { "Invalid FlashLink key" }
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(keyBytes, "HmacSHA256"))
+        val digest = mac.doFinal(
+            "flashlink-relay-v1|$deviceId".toByteArray(Charsets.UTF_8),
+        )
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
+    }
+
     fun encrypt(plainText: ByteArray, secret: String): ByteArray {
         val key = keyFor(secret)
         val iv = ByteArray(IvSize).also(SecureRandom()::nextBytes)

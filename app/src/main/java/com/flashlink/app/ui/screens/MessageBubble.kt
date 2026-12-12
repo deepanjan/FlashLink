@@ -1,6 +1,6 @@
 package com.flashlink.app.ui.screens
 
-import android.media.MediaPlayer
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,21 +29,34 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.flashlink.app.data.ChatMessage
 import com.flashlink.app.data.DeliveryState
 import com.flashlink.app.data.MessageKind
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MessageBubble(
@@ -156,67 +169,193 @@ private fun ImageMessage(message: ChatMessage) {
 
 @Composable
 private fun AudioMessage(message: ChatMessage) {
-    val path = message.mediaPath ?: return
-    var player by remember(path) { mutableStateOf<MediaPlayer?>(null) }
-    var playing by remember(path) { mutableStateOf(false) }
+    val path = message.mediaPath.orEmpty()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val exoPlayer = remember(path) {
+        if (path.isBlank()) {
+            null
+        } else {
+            ExoPlayer.Builder(context.applicationContext)
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                        .build(),
+                    true,
+                )
+                .build()
+        }
+    }
+    var isPlaying by remember(path) { mutableStateOf(false) }
+    var isPreparing by remember(path) { mutableStateOf(false) }
+    var isPlayRequested by remember(path) { mutableStateOf(false) }
+    var errorMessage by remember(path) {
+        mutableStateOf(if (path.isBlank()) "Voice message file is missing." else null)
+    }
+    var playbackJob by remember(path) { mutableStateOf<Job?>(null) }
 
-    DisposableEffect(path) {
+    DisposableEffect(exoPlayer) {
+        val player = exoPlayer
+        val listener = if (player != null) {
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> isPreparing = false
+                        Player.STATE_READY -> {
+                            isPreparing = false
+                            if (player.duration == 0L) {
+                                errorMessage = "Voice message is empty or has no playable audio."
+                                isPlaying = false
+                                isPlayRequested = false
+                                player.pause()
+                            }
+                        }
+                        Player.STATE_ENDED -> {
+                            isPlaying = false
+                            isPlayRequested = false
+                        }
+
+                        Player.STATE_IDLE -> Unit
+                    }
+                }
+
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    isPlaying = playing
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    isPlayRequested = playWhenReady
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    errorMessage = when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+                            "Voice message file is missing."
+                        PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
+                            "Voice message file could not be accessed."
+                        PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+                        PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
+                            "Voice message file is corrupt or incomplete."
+                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ->
+                            "Voice message uses an unsupported audio format."
+                        else -> "Voice message could not be played. The file may be corrupt or unsupported."
+                    }
+                    isPlaying = false
+                    isPreparing = false
+                    isPlayRequested = false
+                }
+            }.also(player::addListener)
+        } else {
+            null
+        }
+
         onDispose {
-            runCatching { player?.stop() }
-            runCatching { player?.release() }
-            player = null
+            playbackJob?.cancel()
+            if (player != null) {
+                listener?.let(player::removeListener)
+                runCatching { player.stop() }
+                runCatching { player.release() }
+            }
         }
     }
 
-    Row(
+    Column(
         modifier = Modifier
             .widthIn(min = 180.dp, max = 260.dp)
             .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        IconButton(
-            onClick = {
-                if (playing) {
-                    runCatching { player?.stop() }
-                    player?.release()
-                    player = null
-                    playing = false
-                } else {
-                    runCatching {
-                        MediaPlayer().apply {
-                            setDataSource(path)
-                            prepare()
-                            setOnCompletionListener {
-                                playing = false
-                                release()
-                                player = null
-                            }
-                            start()
-                        }
-                    }.onSuccess {
-                        player = it
-                        playing = true
-                    }
-                }
-            },
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = if (playing) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                contentDescription = if (playing) "Stop playback" else "Play voice message",
-                tint = MaterialTheme.colorScheme.onPrimary,
+            IconButton(
+                onClick = {
+                    val currentPlayer = exoPlayer
+                    when {
+                        currentPlayer == null -> {
+                            errorMessage = "Voice message file is missing."
+                        }
+                        isPreparing -> Unit
+                        currentPlayer.playbackState == Player.STATE_ENDED -> {
+                            errorMessage = null
+                            currentPlayer.seekTo(0)
+                            currentPlayer.play()
+                            isPlayRequested = true
+                        }
+                        currentPlayer.playbackState == Player.STATE_IDLE -> {
+                            errorMessage = null
+                            isPreparing = true
+                            playbackJob = scope.launch {
+                                val file = File(path)
+                                val fileError = withContext(Dispatchers.IO) {
+                                    when {
+                                        !file.exists() -> "Voice message file is missing."
+                                        !file.isFile -> "Voice message path is not a file."
+                                        file.length() == 0L -> "Voice message file is empty."
+                                        else -> null
+                                    }
+                                }
+                                if (fileError != null) {
+                                    errorMessage = fileError
+                                    isPreparing = false
+                                    return@launch
+                                }
+
+                                currentPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                                currentPlayer.prepare()
+                                currentPlayer.playWhenReady = true
+                                isPlayRequested = true
+                            }
+                        }
+                        currentPlayer.playWhenReady -> {
+                            currentPlayer.pause()
+                            isPlayRequested = false
+                        }
+                        else -> {
+                            errorMessage = null
+                            currentPlayer.play()
+                            isPlayRequested = true
+                        }
+                    }
+                },
+                enabled = exoPlayer != null && !isPreparing,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary),
+            ) {
+                Icon(
+                    imageVector = if (isPlaying || isPlayRequested) {
+                        Icons.Rounded.Pause
+                    } else {
+                        Icons.Rounded.PlayArrow
+                    },
+                    contentDescription = if (isPlaying || isPlayRequested) {
+                        "Pause voice message"
+                    } else {
+                        "Play voice message"
+                    },
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+
+            Text(
+                text = formatDuration(message.durationMs.coerceAtLeast(0L)),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
             )
         }
 
-        Text(
-            text = formatDuration(message.durationMs),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-        )
+        errorMessage?.let { error ->
+            Text(
+                text = error,
+                modifier = Modifier.padding(top = 4.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import android.net.Uri
 import com.flashlink.app.network.CryptoBox
 import com.flashlink.app.network.NetworkConstants
 import com.flashlink.app.network.NetworkUtils
+import com.flashlink.app.network.RelayEndpoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.Base64
 import java.util.UUID
 
 class AppRepository(context: Context) {
@@ -39,6 +41,13 @@ class AppRepository(context: Context) {
     private val _identity = MutableStateFlow(loadIdentity())
     val identity: StateFlow<DeviceIdentity> = _identity.asStateFlow()
 
+    /**
+     * Random registration token used only with the relay server. It is deliberately
+     * separate from the device secret so the relay never receives a key that can
+     * decrypt messages or impersonate a device on the local network.
+     */
+    val relayToken: String = loadOrCreateRelayToken()
+
     private val _peers = MutableStateFlow(loadPeers())
     val peers: StateFlow<List<PeerProfile>> = _peers.asStateFlow()
 
@@ -53,6 +62,14 @@ class AppRepository(context: Context) {
 
     private val _retentionPolicy = MutableStateFlow(loadRetentionPolicy())
     val retentionPolicy: StateFlow<RetentionPolicy> = _retentionPolicy.asStateFlow()
+
+    private val _relayUrl = MutableStateFlow(
+        preferences.getString(Keys.relayUrl, "").orEmpty().trim(),
+    )
+    val relayUrl: StateFlow<String> = _relayUrl.asStateFlow()
+
+    private val _relayConnected = MutableStateFlow(false)
+    val relayConnected: StateFlow<Boolean> = _relayConnected.asStateFlow()
 
     private val outboundChannel = Channel<ChatMessage>(Channel.UNLIMITED)
     val outboundMessages = outboundChannel.receiveAsFlow()
@@ -92,6 +109,33 @@ class AppRepository(context: Context) {
         }
     }
 
+    fun setRelayUrl(url: String): Boolean {
+        val cleanUrl = if (url.isBlank()) "" else RelayEndpoint.normalize(url) ?: return false
+        val previousUrl = _relayUrl.value
+        preferences.edit().putString(Keys.relayUrl, cleanUrl).apply()
+        _relayUrl.value = cleanUrl
+        if (previousUrl != cleanUrl) {
+            _peers.update { peers ->
+                peers.map { peer ->
+                    if (peer.relayUrl.isNullOrBlank() || peer.relayUrl == previousUrl) {
+                        peer.copy(relayUrl = cleanUrl)
+                    } else {
+                        peer
+                    }
+                }
+            }
+            savePeers()
+        }
+        return true
+    }
+
+    fun relayInbox(): String =
+        CryptoBox.deriveRelayInbox(_identity.value.id, _identity.value.secret)
+
+    fun setRelayConnected(connected: Boolean) {
+        _relayConnected.value = connected
+    }
+
     fun cleanupExpiredMessages(): Int {
         if (_retentionPolicy.value != RetentionPolicy.AUTO_DELETE_7_DAYS) return 0
         val cutoff = System.currentTimeMillis() -
@@ -121,18 +165,22 @@ class AppRepository(context: Context) {
 
     fun createPairingInvite(): PairingInvite {
         val current = _identity.value
+        val configuredRelay = _relayUrl.value.takeIf { it.isNotBlank() }
         return PairingInvite(
             deviceId = current.id,
             deviceName = current.displayName,
             host = NetworkUtils.localIpv4Address() ?: "127.0.0.1",
             port = NetworkConstants.MessagePort,
             secret = current.secret,
+            relayUrl = configuredRelay,
+            relayInbox = configuredRelay?.let { relayInbox() },
         )
     }
 
     fun addPeer(invite: PairingInvite): PeerProfile {
         require(invite.deviceId != _identity.value.id) { "This is your own device code" }
         val identity = _identity.value
+        val inviteRelayUrl = invite.relayUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
         val peer = PeerProfile(
             id = invite.deviceId,
             displayName = invite.deviceName.ifBlank { "Friend" },
@@ -146,7 +194,12 @@ class AppRepository(context: Context) {
             ),
             bootstrapSecret = invite.secret,
             lastSeenAt = System.currentTimeMillis(),
+            relayUrl = inviteRelayUrl,
+            relayInbox = invite.relayInbox,
         )
+        if (_relayUrl.value.isBlank() && inviteRelayUrl != null) {
+            setRelayUrl(inviteRelayUrl)
+        }
         _peers.update { existing ->
             (existing.filterNot { it.id == peer.id } + peer).sortedBy { it.displayName.lowercase() }
         }
@@ -360,6 +413,17 @@ class AppRepository(context: Context) {
         return DeviceIdentity(id = id, displayName = displayName, secret = secret)
     }
 
+    private fun loadOrCreateRelayToken(): String {
+        preferences.getString(Keys.relayToken, null)?.let { stored ->
+            if (runCatching { Base64.getUrlDecoder().decode(stored) }.getOrNull()?.size == 32) {
+                return stored
+            }
+        }
+        val token = CryptoBox.newSecret()
+        preferences.edit().putString(Keys.relayToken, token).apply()
+        return token
+    }
+
     private fun loadPeers(): List<PeerProfile> {
         val raw = preferences.getString(Keys.peers, null) ?: return emptyList()
         return runCatching { json.decodeFromString<List<PeerProfile>>(raw) }.getOrDefault(emptyList())
@@ -378,5 +442,7 @@ class AppRepository(context: Context) {
         const val deviceSecret = "device_secret"
         const val peers = "paired_peers"
         const val retentionPolicy = "retention_policy"
+        const val relayUrl = "relay_url"
+        const val relayToken = "relay_token"
     }
 }

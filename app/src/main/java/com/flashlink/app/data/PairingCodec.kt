@@ -48,6 +48,18 @@ object PairingCodec {
         require(runCatching { Base64.getUrlDecoder().decode(invite.secret) }.getOrNull()?.size == 32) {
             "Pairing code has an invalid security key"
         }
+        invite.relayUrl?.trim()?.takeIf { it.isNotBlank() }?.let { relayUrl ->
+            require(relayUrl.startsWith("ws://") || relayUrl.startsWith("wss://")) {
+                "Pairing code has an invalid relay URL"
+            }
+            require(
+                runCatching {
+                    Base64.getUrlDecoder().decode(invite.relayInbox.orEmpty())
+                }.getOrNull()?.size == 32,
+            ) {
+                "Pairing code has an invalid relay inbox"
+            }
+        }
         return invite
     }
 
