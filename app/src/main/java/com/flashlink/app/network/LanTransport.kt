@@ -1,0 +1,487 @@
+package com.flashlink.app.network
+
+import com.flashlink.app.data.AppRepository
+import com.flashlink.app.data.ChatMessage
+import com.flashlink.app.data.DeliveryState
+import com.flashlink.app.data.MessageKind
+import com.flashlink.app.data.NearbyDevice
+import com.flashlink.app.data.PeerProfile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+
+class LanTransport(private val repository: AppRepository) {
+    private val executor = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "FlashLink-network").apply { isDaemon = true }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val running = AtomicBoolean(false)
+    private val connections = ConcurrentHashMap<String, PeerConnection>()
+    private val allConnections = ConcurrentHashMap.newKeySet<PeerConnection>()
+    private val connectionCreationLock = Any()
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var discoverySocket: DatagramSocket? = null
+
+    fun start() {
+        if (!running.compareAndSet(false, true)) return
+
+        try {
+            serverSocket = ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(NetworkConstants.MessagePort))
+            }
+            executor.execute(::acceptLoop)
+        } catch (error: IOException) {
+            running.set(false)
+            throw error
+        }
+
+        executor.execute(::discoverySendLoop)
+        executor.execute(::discoveryReceiveLoop)
+    }
+
+    fun stop() {
+        if (!running.compareAndSet(true, false)) return
+        runCatching { serverSocket?.close() }
+        runCatching { discoverySocket?.close() }
+        allConnections.forEach { connection -> runCatching { connection.close() } }
+        connections.clear()
+        allConnections.clear()
+        executor.shutdownNow()
+    }
+
+    fun connectToPeer(peerId: String) {
+        val peer = repository.getPeer(peerId) ?: return
+        ensureConnection(peer)
+    }
+
+    fun sendMessage(message: ChatMessage) {
+        val peer = repository.getPeer(message.peerId)
+            ?: throw IOException("This friend is no longer paired")
+        val connection = ensureConnection(peer)
+        val plainText = when (message.kind) {
+            MessageKind.TEXT -> message.text.toByteArray(Charsets.UTF_8)
+            MessageKind.IMAGE -> readMedia(message)
+            MessageKind.AUDIO -> readMedia(message)
+        }
+        val encrypted = CryptoBox.encrypt(plainText, peer.secret)
+        val frame = NetworkFrame(
+            type = FrameType.MESSAGE,
+            senderId = repository.identity.value.id,
+            messageId = message.id,
+            timestamp = message.createdAt,
+            contentType = message.kind.ordinal,
+            payload = encrypted,
+        )
+        connection.writeFrame(frame)
+    }
+
+    private fun ensureConnection(peer: PeerProfile): PeerConnection {
+        connections[peer.id]?.takeIf { it.isAlive }?.let { return it }
+
+        synchronized(connectionCreationLock) {
+            connections[peer.id]?.takeIf { it.isAlive }?.let { return it }
+            val connection = openClientConnection(peer)
+            registerConnection(peer.id, connection)
+            executor.execute { connection.readLoop(::handleIncomingFrame) }
+            return connection
+        }
+    }
+
+    private fun openClientConnection(peer: PeerProfile): PeerConnection {
+        val socket = Socket()
+        try {
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress(peer.host, peer.port), 7_000)
+            socket.soTimeout = 7_000
+
+            val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+            val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+            val timestamp = System.currentTimeMillis()
+            val identity = repository.identity.value
+            val remoteBootstrapSecret = peer.bootstrapSecret ?: peer.secret
+            val pairSecret = peer.bootstrapSecret?.let { remoteGlobal ->
+                CryptoBox.derivePairSecret(
+                    identity.id,
+                    identity.secret,
+                    peer.id,
+                    remoteGlobal,
+                )
+            } ?: peer.secret
+            val encodedName = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(identity.displayName.toByteArray(Charsets.UTF_8))
+            val authPayload = CryptoBox.encrypt(
+                "AUTH|${identity.id}|$timestamp|${identity.secret}|$encodedName"
+                    .toByteArray(Charsets.UTF_8),
+                remoteBootstrapSecret,
+            )
+            WireProtocol.writeFrame(
+                output,
+                NetworkFrame(
+                    type = FrameType.AUTH,
+                    senderId = identity.id,
+                    messageId = "",
+                    timestamp = timestamp,
+                    contentType = 0,
+                    payload = authPayload,
+                ),
+            )
+
+            val response = WireProtocol.readFrame(input)
+                ?: throw IOException("The friend did not answer the connection request")
+            require(response.type == FrameType.AUTH_OK && response.senderId == peer.id) {
+                "The friend rejected the connection request"
+            }
+            val responseText = String(CryptoBox.decrypt(response.payload, pairSecret), Charsets.UTF_8)
+            val responseParts = responseText.split('|')
+            require(
+                responseParts.size == 4 &&
+                    responseParts[0] == "OK" &&
+                    responseParts[1] == identity.id,
+            ) {
+                "The friend returned an invalid handshake"
+            }
+            val serverGlobalSecret = responseParts[2]
+            val serverName = runCatching {
+                String(Base64.getUrlDecoder().decode(responseParts[3]), Charsets.UTF_8)
+            }.getOrDefault(peer.displayName)
+            repository.updatePeerCredentials(
+                peerId = peer.id,
+                pairSecret = pairSecret,
+                bootstrapSecret = serverGlobalSecret,
+                displayName = serverName,
+            )
+
+            socket.soTimeout = 0
+            return PeerConnection(peer.id, socket, input, output, ::handleConnectionClosed)
+        } catch (error: Exception) {
+            runCatching { socket.close() }
+            throw error
+        }
+    }
+
+    private fun acceptLoop() {
+        val server = serverSocket ?: return
+        while (running.get()) {
+            val socket = try {
+                server.accept()
+            } catch (_: IOException) {
+                if (running.get()) continue else break
+            }
+
+            executor.execute {
+                try {
+                    acceptAuthenticatedConnection(socket)
+                } catch (_: Exception) {
+                    runCatching { socket.close() }
+                }
+            }
+        }
+    }
+
+    private fun acceptAuthenticatedConnection(socket: Socket) {
+        socket.tcpNoDelay = true
+        socket.soTimeout = 8_000
+        val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+        val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+
+        val authFrame = WireProtocol.readFrame(input)
+            ?: throw IOException("Missing authentication frame")
+        require(authFrame.type == FrameType.AUTH) { "Expected authentication" }
+
+        require(authFrame.senderId != repository.identity.value.id) {
+            "A device cannot authenticate as itself"
+        }
+        val existingPeer = repository.getPeer(authFrame.senderId)
+        val authText = runCatching {
+            String(CryptoBox.decrypt(authFrame.payload, repository.identity.value.secret), Charsets.UTF_8)
+        }.getOrElse {
+            val peerSecret = existingPeer?.secret
+                ?: throw IOException("The sender is not a paired friend")
+            String(CryptoBox.decrypt(authFrame.payload, peerSecret), Charsets.UTF_8)
+        }
+        val authParts = authText.split('|')
+        require(authParts.size == 5 && authParts[1] == authFrame.senderId) {
+            "Invalid authentication payload"
+        }
+        val authTimestamp = authParts[2].toLongOrNull() ?: 0L
+        require(abs(System.currentTimeMillis() - authTimestamp) < 600_000L) {
+            "Authentication request has expired"
+        }
+        val clientGlobalSecret = authParts[3]
+        val clientName = runCatching {
+            String(Base64.getUrlDecoder().decode(authParts[4]), Charsets.UTF_8)
+        }.getOrDefault("Friend")
+        val pairSecret = CryptoBox.derivePairSecret(
+            repository.identity.value.id,
+            repository.identity.value.secret,
+            authFrame.senderId,
+            clientGlobalSecret,
+        )
+        val peer = (existingPeer ?: PeerProfile(
+            id = authFrame.senderId,
+            displayName = clientName,
+            host = socket.inetAddress.hostAddress ?: "127.0.0.1",
+            port = NetworkConstants.MessagePort,
+            secret = pairSecret,
+        )).copy(
+            displayName = clientName.ifBlank { existingPeer?.displayName ?: "Friend" },
+            host = socket.inetAddress.hostAddress ?: existingPeer?.host ?: "127.0.0.1",
+            secret = pairSecret,
+            bootstrapSecret = clientGlobalSecret,
+            lastSeenAt = System.currentTimeMillis(),
+        )
+        repository.upsertPeer(peer)
+
+        val identity = repository.identity.value
+        val encodedServerName = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(identity.displayName.toByteArray(Charsets.UTF_8))
+        val responsePayload = CryptoBox.encrypt(
+            "OK|${authFrame.senderId}|${identity.secret}|$encodedServerName"
+                .toByteArray(Charsets.UTF_8),
+            pairSecret,
+        )
+        WireProtocol.writeFrame(
+            output,
+            NetworkFrame(
+                type = FrameType.AUTH_OK,
+                senderId = identity.id,
+                messageId = "",
+                timestamp = System.currentTimeMillis(),
+                contentType = 0,
+                payload = responsePayload,
+            ),
+        )
+
+        socket.soTimeout = 0
+        val connection = PeerConnection(peer.id, socket, input, output, ::handleConnectionClosed)
+        registerConnection(peer.id, connection)
+        connection.readLoop(::handleIncomingFrame)
+    }
+
+    private fun handleIncomingFrame(frame: NetworkFrame, connection: PeerConnection) {
+        val peer = repository.getPeer(frame.senderId) ?: return
+        try {
+            when (frame.type) {
+                FrameType.MESSAGE -> {
+                    val plainText = CryptoBox.decrypt(frame.payload, peer.secret)
+                    val kind = MessageKind.entries.getOrNull(frame.contentType) ?: return
+                    val incoming = ChatMessage(
+                        id = frame.messageId,
+                        peerId = frame.senderId,
+                        senderId = frame.senderId,
+                        recipientId = repository.identity.value.id,
+                        kind = kind,
+                        text = if (kind == MessageKind.TEXT) String(plainText, Charsets.UTF_8) else "",
+                        createdAt = frame.timestamp,
+                        deliveryState = DeliveryState.DELIVERED,
+                    )
+
+                    if (kind == MessageKind.TEXT) {
+                        repository.receiveIncoming(incoming)
+                    } else {
+                        scope.launch {
+                            val extension = if (kind == MessageKind.IMAGE) "jpg" else "m4a"
+                            val file = repository.mediaStorage.saveReceived(frame.messageId, plainText, extension)
+                            repository.receiveIncoming(incoming.copy(mediaPath = file.absolutePath))
+                        }
+                    }
+
+                    val acknowledgement = CryptoBox.encrypt(
+                        "ACK".toByteArray(Charsets.UTF_8),
+                        peer.secret,
+                    )
+                    connection.writeFrame(
+                        NetworkFrame(
+                            type = FrameType.DELIVERY_ACK,
+                            senderId = repository.identity.value.id,
+                            messageId = frame.messageId,
+                            timestamp = System.currentTimeMillis(),
+                            contentType = 0,
+                            payload = acknowledgement,
+                        ),
+                    )
+                }
+
+                FrameType.DELIVERY_ACK -> {
+                    val acknowledgement = String(CryptoBox.decrypt(frame.payload, peer.secret), Charsets.UTF_8)
+                    if (acknowledgement == "ACK") {
+                        repository.markDelivery(frame.messageId, DeliveryState.DELIVERED)
+                    }
+                }
+
+                FrameType.AUTH, FrameType.AUTH_OK -> Unit
+            }
+        } catch (_: Exception) {
+            connection.close()
+        }
+    }
+
+    private fun registerConnection(peerId: String, connection: PeerConnection) {
+        allConnections += connection
+        connections[peerId] = connection
+        repository.setPeerConnected(peerId, true)
+    }
+
+    private fun handleConnectionClosed(connection: PeerConnection) {
+        allConnections.remove(connection)
+        connections.remove(connection.peerId, connection)
+        if (connections[connection.peerId]?.isAlive != true) {
+            repository.setPeerConnected(connection.peerId, false)
+        }
+    }
+
+    private fun readMedia(message: ChatMessage): ByteArray {
+        val path = message.mediaPath ?: throw IOException("Message has no media file")
+        val file = java.io.File(path)
+        if (!file.exists()) throw IOException("Media file is missing")
+        if (file.length() > NetworkConstants.MaxPlaintextBytes) throw IOException("Media file is too large")
+        return file.readBytes()
+    }
+
+    private fun discoverySendLoop() {
+        val socket = DatagramSocket()
+        discoverySocket = socket
+        try {
+            while (running.get()) {
+                val identity = repository.identity.value
+                val encodedName = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(identity.displayName.toByteArray(Charsets.UTF_8))
+                val payload = "FLD|${identity.id}|$encodedName|${NetworkConstants.MessagePort}"
+                    .toByteArray(Charsets.UTF_8)
+                runCatching {
+                    socket.broadcast = true
+                    val destinations = broadcastAddresses()
+                    destinations.forEach { address ->
+                        socket.send(DatagramPacket(payload, payload.size, address, NetworkConstants.DiscoveryPort))
+                    }
+                }
+                Thread.sleep(NetworkConstants.DiscoveryIntervalMs)
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        } finally {
+            runCatching { socket.close() }
+        }
+    }
+
+    private fun discoveryReceiveLoop() {
+        val socket = DatagramSocket(null).apply {
+            reuseAddress = true
+            bind(InetSocketAddress(NetworkConstants.DiscoveryPort))
+        }
+        discoverySocket = socket
+        val buffer = ByteArray(1_024)
+
+        try {
+            while (running.get()) {
+                val packet = DatagramPacket(buffer, buffer.size)
+                socket.receive(packet)
+                val parts = String(packet.data, 0, packet.length, Charsets.UTF_8).split('|')
+                if (parts.size != 4 || parts[0] != "FLD") continue
+
+                val deviceId = parts[1]
+                val name = runCatching {
+                    String(Base64.getUrlDecoder().decode(parts[2]), Charsets.UTF_8)
+                }.getOrDefault("Friend")
+                val port = parts[3].toIntOrNull() ?: continue
+                repository.onNearbyDevice(
+                    NearbyDevice(
+                        id = deviceId,
+                        displayName = name,
+                        host = packet.address.hostAddress ?: continue,
+                        port = port,
+                        lastSeenAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        } catch (_: SocketTimeoutException) {
+            // The socket is closed when the service stops.
+        } catch (_: Exception) {
+            // Discovery is best-effort; direct pairing still works without it.
+        }
+    }
+
+    private fun broadcastAddresses(): List<InetAddress> {
+        val addresses = LinkedHashSet<InetAddress>()
+        runCatching { addresses += InetAddress.getByName("255.255.255.255") }
+        runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+                .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) }
+                .forEach { networkInterface ->
+                    networkInterface.interfaceAddresses?.toList().orEmpty()
+                        .mapNotNull { it.broadcast }
+                        .filterIsInstance<Inet4Address>()
+                        .forEach { addresses += it }
+                }
+        }
+        return addresses.toList()
+    }
+
+    private class PeerConnection(
+        val peerId: String,
+        private val socket: Socket,
+        private val input: DataInputStream,
+        private val output: DataOutputStream,
+        private val onClosed: (PeerConnection) -> Unit,
+    ) : Closeable {
+        private val writeLock = Any()
+        private val closed = AtomicBoolean(false)
+
+        val isAlive: Boolean
+            get() = !closed.get() && !socket.isClosed && socket.isConnected
+
+        fun writeFrame(frame: NetworkFrame) {
+            synchronized(writeLock) {
+                if (closed.get()) throw IOException("Connection is closed")
+                WireProtocol.writeFrame(output, frame)
+            }
+        }
+
+        fun readLoop(handler: (NetworkFrame, PeerConnection) -> Unit) {
+            try {
+                while (!closed.get()) {
+                    val frame = WireProtocol.readFrame(input) ?: break
+                    handler(frame, this)
+                }
+            } catch (_: Exception) {
+                // The connection ended; the service will reconnect on the next message.
+            } finally {
+                close()
+            }
+        }
+
+        override fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            runCatching { socket.close() }
+            runCatching { onClosed(this) }
+        }
+    }
+
+}

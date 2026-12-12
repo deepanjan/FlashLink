@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">FlashLink</string>
+    <string name="widget_description">Send a quick text, voice note, or photo to a paired friend</string>
+    <string name="widget_title">FlashLink</string>
+    <string name="widget_type">Type</string>
+    <string name="widget_voice">Voice</string>
+    <string name="widget_photo">Photo</string>
+    <string name="widget_choose_friend">Choose a friend to start a flash message</string>
+    <string name="widget_ready">Ready</string>
+    <string name="notification_channel_name">FlashLink connectivity</string>
+    <string name="notification_channel_description">Keeps paired devices connected on your local network</string>
+    <string name="notification_title">FlashLink is ready</string>
+    <string name="notification_text">Connected to your local network</string>
+</resources>

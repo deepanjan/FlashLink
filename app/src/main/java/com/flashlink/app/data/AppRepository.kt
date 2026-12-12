@@ -1,0 +1,311 @@
+package com.flashlink.app.data
+
+import android.content.Context
+import android.net.Uri
+import com.flashlink.app.network.CryptoBox
+import com.flashlink.app.network.NetworkConstants
+import com.flashlink.app.network.NetworkUtils
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.util.UUID
+
+class AppRepository(context: Context) {
+    private val appContext = context.applicationContext
+    private val preferences = appContext.getSharedPreferences("flashlink", Context.MODE_PRIVATE)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    private val messageStore = MessageStore(File(appContext.filesDir, "message_history.json"))
+    val mediaStorage = MediaStorage(appContext)
+
+    private val _identity = MutableStateFlow(loadIdentity())
+    val identity: StateFlow<DeviceIdentity> = _identity.asStateFlow()
+
+    private val _peers = MutableStateFlow(loadPeers())
+    val peers: StateFlow<List<PeerProfile>> = _peers.asStateFlow()
+
+    private val _nearbyDevices = MutableStateFlow<List<NearbyDevice>>(emptyList())
+    val nearbyDevices: StateFlow<List<NearbyDevice>> = _nearbyDevices.asStateFlow()
+
+    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+
+    private val _connectedPeerIds = MutableStateFlow<Set<String>>(emptySet())
+    val connectedPeerIds: StateFlow<Set<String>> = _connectedPeerIds.asStateFlow()
+
+    private val outboundChannel = Channel<ChatMessage>(Channel.UNLIMITED)
+    val outboundMessages = outboundChannel.receiveAsFlow()
+
+    init {
+        scope.launch {
+            val loadedMessages = messageStore.read()
+            _messages.update { currentMessages ->
+                (currentMessages + loadedMessages)
+                    .distinctBy { it.id }
+                    .sortedBy { it.createdAt }
+            }
+        }
+    }
+
+    fun setDisplayName(name: String) {
+        val cleanName = name.trim().take(40).ifEmpty { "My device" }
+        val updated = _identity.value.copy(displayName = cleanName)
+        preferences.edit().putString(Keys.deviceName, cleanName).apply()
+        _identity.value = updated
+    }
+
+    fun createPairingInvite(): PairingInvite {
+        val current = _identity.value
+        return PairingInvite(
+            deviceId = current.id,
+            deviceName = current.displayName,
+            host = NetworkUtils.localIpv4Address() ?: "127.0.0.1",
+            port = NetworkConstants.MessagePort,
+            secret = current.secret,
+        )
+    }
+
+    fun addPeer(invite: PairingInvite): PeerProfile {
+        require(invite.deviceId != _identity.value.id) { "This is your own device code" }
+        val identity = _identity.value
+        val peer = PeerProfile(
+            id = invite.deviceId,
+            displayName = invite.deviceName.ifBlank { "Friend" },
+            host = invite.host,
+            port = invite.port,
+            secret = CryptoBox.derivePairSecret(
+                identity.id,
+                identity.secret,
+                invite.deviceId,
+                invite.secret,
+            ),
+            bootstrapSecret = invite.secret,
+            lastSeenAt = System.currentTimeMillis(),
+        )
+        _peers.update { existing ->
+            (existing.filterNot { it.id == peer.id } + peer).sortedBy { it.displayName.lowercase() }
+        }
+        savePeers()
+        return peer
+    }
+
+    fun upsertPeer(peer: PeerProfile) {
+        _peers.update { existing ->
+            (existing.filterNot { it.id == peer.id } + peer).sortedBy { it.displayName.lowercase() }
+        }
+        savePeers()
+    }
+
+    fun updatePeerCredentials(
+        peerId: String,
+        pairSecret: String,
+        bootstrapSecret: String,
+        displayName: String,
+    ) {
+        var changed = false
+        _peers.update { peers ->
+            peers.map { peer ->
+                if (peer.id == peerId && (
+                        peer.secret != pairSecret ||
+                            peer.bootstrapSecret != bootstrapSecret ||
+                            peer.displayName != displayName
+                        )
+                ) {
+                    changed = true
+                    peer.copy(
+                        secret = pairSecret,
+                        bootstrapSecret = bootstrapSecret,
+                        displayName = displayName,
+                        lastSeenAt = System.currentTimeMillis(),
+                    )
+                } else {
+                    peer
+                }
+            }
+        }
+        if (changed) savePeers()
+    }
+
+    fun removePeer(peerId: String) {
+        _peers.update { peers -> peers.filterNot { it.id == peerId } }
+        _connectedPeerIds.update { it - peerId }
+        savePeers()
+    }
+
+    fun getPeer(peerId: String): PeerProfile? = _peers.value.firstOrNull { it.id == peerId }
+
+    fun updatePeerAddress(peerId: String, host: String, port: Int) {
+        var changed = false
+        _peers.update { peers ->
+            peers.map { peer ->
+                if (peer.id == peerId && (peer.host != host || peer.port != port)) {
+                    changed = true
+                    peer.copy(host = host, port = port, lastSeenAt = System.currentTimeMillis())
+                } else {
+                    peer
+                }
+            }
+        }
+        if (changed) savePeers()
+    }
+
+    fun onNearbyDevice(device: NearbyDevice) {
+        if (device.id == _identity.value.id) return
+        _nearbyDevices.update { nearby ->
+            (nearby.filterNot { it.id == device.id } + device)
+                .filter { System.currentTimeMillis() - it.lastSeenAt < 30_000L }
+                .sortedBy { it.displayName.lowercase() }
+        }
+        getPeer(device.id)?.let { updatePeerAddress(device.id, device.host, device.port) }
+    }
+
+    fun pruneNearbyDevices() {
+        _nearbyDevices.update { nearby ->
+            nearby.filter { System.currentTimeMillis() - it.lastSeenAt < 30_000L }
+        }
+    }
+
+    fun setPeerConnected(peerId: String, connected: Boolean) {
+        _connectedPeerIds.update { ids ->
+            if (connected) ids + peerId else ids - peerId
+        }
+    }
+
+    fun queueText(peerId: String, text: String): ChatMessage? {
+        val cleanText = text.trim()
+        if (cleanText.isEmpty() || getPeer(peerId) == null) return null
+        val id = UUID.randomUUID().toString()
+        return enqueue(
+            id = id,
+            peerId = peerId,
+            kind = MessageKind.TEXT,
+            text = cleanText,
+        )
+    }
+
+    suspend fun queueImage(peerId: String, uri: Uri): ChatMessage? {
+        if (getPeer(peerId) == null) return null
+        val id = UUID.randomUUID().toString()
+        val file = mediaStorage.importImage(id, uri)
+        return enqueue(
+            id = id,
+            peerId = peerId,
+            kind = MessageKind.IMAGE,
+            mediaPath = file.absolutePath,
+        )
+    }
+
+    fun newAudioTarget(): Pair<String, File> {
+        val id = UUID.randomUUID().toString()
+        return id to mediaStorage.newAudioFile(id)
+    }
+
+    fun queueAudio(peerId: String, messageId: String, file: File, durationMs: Long): ChatMessage? {
+        if (!file.exists() || getPeer(peerId) == null) return null
+        return enqueue(
+            id = messageId,
+            peerId = peerId,
+            kind = MessageKind.AUDIO,
+            mediaPath = file.absolutePath,
+            durationMs = durationMs,
+        )
+    }
+
+    fun receiveIncoming(message: ChatMessage) {
+        _messages.update { existing ->
+            if (existing.any { it.id == message.id }) existing else existing + message
+        }
+        persistMessages()
+    }
+
+    fun markDelivery(messageId: String, state: DeliveryState) {
+        var changed = false
+        _messages.update { messages ->
+            messages.map { message ->
+                if (message.id == messageId && message.deliveryState != state) {
+                    changed = true
+                    message.copy(deliveryState = state)
+                } else {
+                    message
+                }
+            }
+        }
+        if (changed) persistMessages()
+    }
+
+    fun messagesFor(peerId: String): List<ChatMessage> =
+        _messages.value.filter { it.peerId == peerId }
+
+    private fun enqueue(
+        id: String,
+        peerId: String,
+        kind: MessageKind,
+        text: String = "",
+        mediaPath: String? = null,
+        durationMs: Long = 0L,
+    ): ChatMessage {
+        val identity = _identity.value
+        val message = ChatMessage(
+            id = id,
+            peerId = peerId,
+            senderId = identity.id,
+            recipientId = peerId,
+            kind = kind,
+            text = text,
+            mediaPath = mediaPath,
+            durationMs = durationMs,
+            createdAt = System.currentTimeMillis(),
+            deliveryState = DeliveryState.SENDING,
+        )
+        _messages.update { it + message }
+        persistMessages()
+        outboundChannel.trySend(message)
+        return message
+    }
+
+    private fun persistMessages() {
+        scope.launch { messageStore.write(_messages.value) }
+    }
+
+    private fun savePeers() {
+        preferences.edit().putString(Keys.peers, json.encodeToString(_peers.value)).apply()
+    }
+
+    private fun loadIdentity(): DeviceIdentity {
+        val id = preferences.getString(Keys.deviceId, null) ?: UUID.randomUUID().toString().also {
+            preferences.edit().putString(Keys.deviceId, it).apply()
+        }
+        val displayName = preferences.getString(Keys.deviceName, null) ?: "My device"
+        val secret = preferences.getString(Keys.deviceSecret, null)
+            ?: com.flashlink.app.network.CryptoBox.newSecret().also {
+                preferences.edit().putString(Keys.deviceSecret, it).apply()
+            }
+        return DeviceIdentity(id = id, displayName = displayName, secret = secret)
+    }
+
+    private fun loadPeers(): List<PeerProfile> {
+        val raw = preferences.getString(Keys.peers, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<PeerProfile>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private object Keys {
+        const val deviceId = "device_id"
+        const val deviceName = "device_name"
+        const val deviceSecret = "device_secret"
+        const val peers = "paired_peers"
+    }
+}

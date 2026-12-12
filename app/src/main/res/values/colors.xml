@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="flashlink_primary">#6750A4</color>
+    <color name="flashlink_secondary">#00897B</color>
+    <color name="flashlink_widget_background">#F8F7FF</color>
+    <color name="flashlink_widget_text">#1C1B20</color>
+    <color name="flashlink_widget_secondary">#49454F</color>
+</resources>
