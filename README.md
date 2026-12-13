@@ -5,7 +5,7 @@ FlashLink is a native Android app for private, instant communication between pai
 ## Download
 
 - [`app-release.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-release.apk) - about 2.8 MB, the minified build, install this one.
-- [`app-debug.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-debug.apk) - about 14 MB, the unminified build, only needed if the small one misbehaves on a specific phone.
+- [`app-debug.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-debug.apk) - about 15 MB, the unminified build, only needed if the small one misbehaves on a specific phone.
 
 Both are signed with the same key, so the small build installs over an existing installation without losing your paired friends or messages.
 
@@ -18,7 +18,7 @@ Both are signed with the same key, so the small build installs over an existing 
 - Persist chat history and media locally in the app's private storage.
 - Show delivery state (sending, sent, delivered, or failed) in the app, notification shade, and lock screen.
 - Run a persistent foreground service so the app can keep receiving messages.
-- Use a home-screen widget that shows a scrollable sequence of sender-labelled messages, including photo thumbnails and voice-note playback.
+- Use a home-screen widget that shows the most recent sender-labelled messages, including photo thumbnails and voice-note playback.
 - Send text, record voice notes, or select a photo from the home-screen widget without navigating into the main app.
 - Choose seven-day automatic deletion or keep-until-manual storage, and manually wipe all text and media.
 - Rename this device and see nearby paired/unpaired devices.
@@ -115,7 +115,7 @@ problem on a specific phone.
   does not hold one audio decoder per message.
 - The widget playback service keeps a single player and releases it on completion,
   error or teardown.
-- Camera analysis runs at 720p and only keeps the newest frame, and the QR decoder
+- Camera analysis runs at 1280x960 and only keeps the newest frame, and the QR decoder
   reuses one luminance buffer per thread instead of allocating a new one for every
   frame.
 - Gallery QR decoding converts the photo to one byte per pixel, row by row, so a
@@ -176,7 +176,17 @@ No contacts, location, phone identity, or cloud-storage permission is requested.
 
 ## Widget behavior
 
-The widget uses Android's native `RemoteViews` collection API to show an ordered, scrollable sequence of recent messages. Every row identifies its sender and time; photo messages render a local thumbnail, and voice notes have a playback button that starts audio without opening the app. The number of visible rows naturally follows the widget's current height.
+The widget uses Android's native `RemoteViews` collection API to show the most recent
+messages. Every row identifies its sender and time; photo messages render a local
+thumbnail, and voice notes have a playback button that starts audio without opening
+the app. The newest message is placed first, because the widget is usually too short
+to show more than a handful of rows, and the list is refreshed whenever a message
+arrives.
+
+Android does not allow a click handler on a row of a widget list, so a voice-note
+tap is routed through a pending intent template on the list, with each row adding
+its own data as a fill-in intent. That is the mechanism the platform supports for
+collection widgets.
 
 **Voice** starts or stops a widget-owned foreground recording service, and **Photo** opens Android's system photo picker. Android does not support editable `EditText` views inside standard home-screen widgets, so **Type** opens a compact floating composer over the home screen and returns immediately after sending. None of these widget actions navigates to the main activity.
 
@@ -210,7 +220,7 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 .\gradlew.bat testDebugUnitTest
 ```
 
-The local unit tests cover pairing-code round trips (including relay fields and legacy codes), malformed codes, authenticated encryption, relay endpoint validation, relay inbox derivation, and seven-day retention behavior.
+The local unit tests cover pairing-code round trips (including relay fields and legacy codes), malformed codes, authenticated encryption, relay endpoint validation, relay inbox derivation, seven-day retention behavior, the size of the generated pairing QR code, and the decoding of camera frames with the real row and pixel strides of a YUV image.
 
 The relay has its own standalone integration test:
 
