@@ -72,10 +72,22 @@ class FlashLinkService : Service() {
             }
         }
         scope.launch {
+            // The widget is drawn by the launcher, so it has to be told when
+            // the colours change.
+            repository.themeMode.collect {
+                FlashLinkWidgetProvider.updateAll(this@FlashLinkService)
+            }
+        }
+        scope.launch {
             repository.peers.collect { peers ->
                 peers.forEach { peer ->
                     runCatching { transport.connectToPeer(peer.id) }
                 }
+            }
+        }
+        scope.launch {
+            repository.groupInvites.collect { request ->
+                runCatching { transport.sendGroupInvite(request.group, request.targetPeerId) }
             }
         }
         scope.launch {

@@ -61,6 +61,7 @@ fun MessageBubble(
     message: ChatMessage,
     outgoing: Boolean,
     modifier: Modifier = Modifier,
+    senderName: String? = null,
 ) {
     val alignment = if (outgoing) Alignment.End else Alignment.Start
     val bubbleColor = if (outgoing) {
@@ -76,6 +77,15 @@ fun MessageBubble(
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
     ) {
         Column(horizontalAlignment = alignment) {
+            if (!outgoing && senderName != null) {
+                Text(
+                    text = senderName,
+                    modifier = Modifier.padding(start = 14.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Black,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             Surface(
                 color = bubbleColor,
                 contentColor = if (outgoing) {

@@ -14,12 +14,15 @@ Both are signed with the same key, so the small build installs over an existing 
 - Pair friends with a QR code, a shared pairing code, a copied `FL1…` code, or a QR image already saved in the phone's photo library.
 - Discover other FlashLink devices broadcasting on the current Wi-Fi.
 - Send text, voice notes, and photos.
+- Group chat for up to seven people, with every message still encrypted separately for each member.
 - Receive messages in real time over encrypted local TCP sockets, or over an internet relay when the phones are on mobile data or different networks.
 - Persist chat history and media locally in the app's private storage.
 - Show delivery state (sending, sent, delivered, or failed) in the app, notification shade, and lock screen.
 - Run a persistent foreground service so the app can keep receiving messages.
 - Use a home-screen widget that shows the most recent sender-labelled messages, including photo thumbnails and voice-note playback.
 - Send text, record voice notes, or select a photo from the home-screen widget without navigating into the main app.
+- A ninja-inspired look, with a scroll-paper light theme and a night-sky dark theme that the app and the widget both follow.
+- A visible recording light in the app and in the widget, with a hard two-minute limit on every voice note.
 - Choose seven-day automatic deletion or keep-until-manual storage, and manually wipe all text and media.
 - Rename this device and see nearby paired/unpaired devices.
 
@@ -75,7 +78,7 @@ and resource:
 .\gradlew.bat assembleRelease
 ```
 
-The output is `app/build/outputs/apk/release/app-release.apk` and it is about **2.8 MB**,
+The output is `app/build/outputs/apk/release/app-release.apk` and it is about **2.9 MB**,
 compared with roughly 14 MB for the unminified debug build. It is signed with the
 local debug key so it can be installed over an existing debug build while testing;
 replace `signingConfig` in `app/build.gradle.kts` with a real release key before
@@ -132,6 +135,40 @@ problem on a specific phone.
 
 Each pairing code contains a random 256-bit device secret. After the authenticated local handshake, both devices derive a separate 256-bit key for that friendship. Device and pair secrets are stored only in the apps' private storage, and message payloads are encrypted with AES-256-GCM before they cross the network.
 
+## Group chats
+
+A team holds up to **seven people** — the leader plus six friends. The leader picks
+the members on the **New group** screen, names the team, and each member is invited
+with the same encrypted channel that already exists between the two of them.
+
+A group has **no shared key of its own**. Every group message is encrypted once per
+member, with the secret this phone already shares with that member, and the encrypted
+copy is wrapped in a small envelope that names the team and its members. A group
+therefore never weakens the one-to-one encryption, and a member who is removed can
+never read what was said before they joined.
+
+One-to-one messages are still sent as plain content inside the ordinary encrypted
+payload, so a phone running an older build keeps working with a newer one. Only group
+traffic uses the envelope, and it is recognised by its magic bytes, so ordinary text
+is never mistaken for a group.
+
+## Appearance
+
+The app and the home-screen widget share one look, built around a ninja palette:
+Konoha orange, a ninja navy, the cream of a scroll, leaf green and Akatsuki red.
+
+**Settings → Appearance** offers three choices:
+
+- **Follow the phone** — use whatever the phone is set to.
+- **Always light** — the scroll-paper colours.
+- **Always dark** — the night-sky colours.
+
+The choice is remembered by both the app and the widget, so the widget follows the
+app even when the phone itself is in the other mode. The widget is drawn by the
+launcher, which does not always follow the phone's night mode, so the widget provider
+picks its own background, text and accent colours rather than relying on the phone's
+resource qualifiers.
+
 ## How the local network works
 
 - Each app listens on TCP port `8765`.
@@ -175,12 +212,24 @@ collection widgets.
 
 **Voice** starts or stops a widget-owned foreground recording service, and **Photo** opens Android's system photo picker. Android does not support editable `EditText` views inside standard home-screen widgets, so **Type** opens a compact floating composer over the home screen and returns immediately after sending. None of these widget actions navigates to the main activity.
 
+The widget follows the same theme choice as the app, and its quick actions work on a
+team as well as on a friend: the text composer and the photo sheet list both, and a
+message that belongs to a team is labelled with the team name and the person who sent
+it.
+
 ## Voice notes
 
 Voice notes are recorded as AAC in an MPEG-4 container and played back with AndroidX Media3 (ExoPlayer):
 
 - In the chat screen, the play/pause button prepares the file asynchronously and shows a clear error if the file is missing, empty, corrupt, or in an unsupported format.
 - In the widget, playback runs inside a foreground media-playback service so it keeps working when the app is not in the foreground.
+
+A voice note stops on its own after **two minutes**, in the app and in the widget alike.
+The limit lives in one place, `NetworkConstants.MaxVoiceNoteMs`, so both paths stop at
+exactly the same point. While a note is running, a red light shows that the microphone
+is live: in the app it is a pulsing dot with moving bars and a running timer, and in
+the widget it is a red bar with a dot and an elapsed time. The widget is refreshed every
+second while it records, so the timer on the home screen is live.
 
 ## Retention
 
@@ -206,3 +255,13 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 ```
 
 The local unit tests cover pairing-code round trips (including legacy codes and codes without a relay address), malformed codes, authenticated encryption, relay endpoint validation, relay inbox derivation, seven-day retention behavior, the size of the generated pairing QR code, and the decoding of camera frames with the real row and pixel strides of a YUV image.
+
+They also cover the group envelope: a group message survives the round trip with its team, its members and its bytes intact, a photo keeps every byte, an invitation carries the whole member list, an ordinary one-to-one message is never mistaken for a group message, and a group holds seven people at most. The two-minute voice-note limit has its own test.
+
+## Releases
+
+The releases are numbered from the first build that friends received:
+
+- **v0.0.0** — version 0, the first build.
+- **v1.0.0** — version 1, the first update: teams, the ninja look, dark mode, and the recording light.
+

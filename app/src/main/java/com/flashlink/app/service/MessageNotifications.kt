@@ -26,10 +26,16 @@ object MessageNotifications {
         repository: AppRepository,
         message: ChatMessage,
     ) {
-        val peerName = repository.getPeer(message.peerId)?.displayName?.ifBlank { "Friend" } ?: "Friend"
+        val group = repository.getGroup(message.peerId)
+        val senderName = repository.getPeer(message.senderId)?.displayName?.ifBlank { "Friend" } ?: "Friend"
+        val title = if (group != null) {
+            "${group.name} • $senderName"
+        } else {
+            senderName
+        }
         val summary = incomingSummary(message)
         val openChatIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_PEER_ID, message.peerId)
+            putExtra(MainActivity.EXTRA_CONVERSATION_ID, message.peerId)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val openChatPendingIntent = PendingIntent.getActivity(
@@ -44,7 +50,7 @@ object MessageNotifications {
             NotificationChannels.MessagesChannelId,
         )
             .setSmallIcon(R.drawable.ic_flashlink_logo)
-            .setContentTitle(peerName)
+            .setContentTitle(title)
             .setContentText(summary)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -55,7 +61,7 @@ object MessageNotifications {
 
         val builder = NotificationCompat.Builder(context, NotificationChannels.MessagesChannelId)
             .setSmallIcon(R.drawable.ic_flashlink_logo)
-            .setContentTitle(peerName)
+            .setContentTitle(title)
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -92,12 +98,12 @@ object MessageNotifications {
         repository: AppRepository,
         message: ChatMessage,
     ) {
-        val peerName = repository.getPeer(message.peerId)?.displayName?.ifBlank { "Friend" } ?: "Friend"
+        val conversationName = repository.conversationName(message.peerId)
         val status = deliveryLabel(message.deliveryState)
-        val title = "Message to $peerName"
-        val text = "$status • $peerName"
+        val title = "Message to $conversationName"
+        val text = "$status • $conversationName"
         val openChatIntent = Intent(context, MainActivity::class.java).apply {
-            putExtra(MainActivity.EXTRA_PEER_ID, message.peerId)
+            putExtra(MainActivity.EXTRA_CONVERSATION_ID, message.peerId)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         val openChatPendingIntent = PendingIntent.getActivity(

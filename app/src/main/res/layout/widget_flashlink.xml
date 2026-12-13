@@ -3,7 +3,7 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_background"
+    android:background="@drawable/widget_background_light"
     android:orientation="vertical"
     android:padding="8dp">
 
@@ -28,7 +28,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_title"
-            android:textColor="@color/flashlink_widget_text"
+            android:textColor="#E85D04"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -37,8 +37,49 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/widget_ready"
-            android:textColor="@color/flashlink_secondary"
+            android:textColor="#2E4A73"
             android:textSize="11sp" />
+    </LinearLayout>
+
+    <!-- The red light that shows a voice note is being recorded. -->
+    <LinearLayout
+        android:id="@+id/widget_recording_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:background="@drawable/widget_button_background_light"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_recording_dot"
+            android:layout_width="10dp"
+            android:layout_height="10dp"
+            android:contentDescription="@string/widget_recording"
+            android:src="@drawable/widget_recording_dot" />
+
+        <TextView
+            android:id="@+id/widget_recording"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#D32F2F"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_recording_limit"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textColor="#D32F2F"
+            android:textSize="11sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <FrameLayout
@@ -62,7 +103,7 @@
             android:gravity="center"
             android:padding="8dp"
             android:text="@string/widget_no_messages"
-            android:textColor="@color/flashlink_widget_secondary"
+            android:textColor="#5A5040"
             android:textSize="12sp" />
     </FrameLayout>
 
@@ -79,12 +120,12 @@
             android:layout_height="36dp"
             android:layout_marginEnd="3dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_button_background"
+            android:background="@drawable/widget_button_background_light"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
             android:text="@string/widget_type"
-            android:textColor="@color/flashlink_primary"
+            android:textColor="#E85D04"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -94,12 +135,12 @@
             android:layout_height="36dp"
             android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_button_background"
+            android:background="@drawable/widget_button_background_light"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
             android:text="@string/widget_voice"
-            android:textColor="@color/flashlink_primary"
+            android:textColor="#E85D04"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -109,12 +150,12 @@
             android:layout_height="36dp"
             android:layout_marginStart="3dp"
             android:layout_weight="1"
-            android:background="@drawable/widget_button_background"
+            android:background="@drawable/widget_button_background_light"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
             android:text="@string/widget_photo"
-            android:textColor="@color/flashlink_primary"
+            android:textColor="#E85D04"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>

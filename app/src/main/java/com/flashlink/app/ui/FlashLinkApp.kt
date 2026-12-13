@@ -12,6 +12,7 @@ import androidx.navigation.navArgument
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.PairingCodec
 import com.flashlink.app.ui.screens.ChatScreen
+import com.flashlink.app.ui.screens.GroupCreateScreen
 import com.flashlink.app.ui.screens.HomeScreen
 import com.flashlink.app.ui.screens.PairScreen
 import com.flashlink.app.ui.screens.QrScannerScreen
@@ -22,16 +23,17 @@ private object Routes {
     const val Pair = "pair"
     const val Scanner = "scanner"
     const val Settings = "settings"
-    const val Chat = "chat/{peerId}"
+    const val NewGroup = "group/new"
+    const val Chat = "chat/{conversationId}"
 
-    fun chat(peerId: String) = "chat/$peerId"
+    fun chat(conversationId: String) = "chat/$conversationId"
 }
 
 @Composable
 fun FlashLinkApp(
     repository: AppRepository,
     initialPairCode: String? = null,
-    initialPeerId: String? = null,
+    initialConversationId: String? = null,
     peerNavigationVersion: Int = 0,
 ) {
     val navController = rememberNavController()
@@ -56,10 +58,11 @@ fun FlashLinkApp(
         }
     }
 
-    LaunchedEffect(initialPeerId, peerNavigationVersion) {
-        val peerId = initialPeerId?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        if (repository.peers.value.none { it.id == peerId }) return@LaunchedEffect
-        navController.navigate(Routes.chat(peerId)) {
+    LaunchedEffect(initialConversationId, peerNavigationVersion) {
+        val conversationId = initialConversationId?.takeIf { it.isNotBlank() }
+            ?: return@LaunchedEffect
+        if (!repository.isConversation(conversationId)) return@LaunchedEffect
+        navController.navigate(Routes.chat(conversationId)) {
             launchSingleTop = true
         }
     }
@@ -71,8 +74,11 @@ fun FlashLinkApp(
         composable(Routes.Home) {
             HomeScreen(
                 repository = repository,
-                onOpenPeer = { peerId -> navController.navigate(Routes.chat(peerId)) },
+                onOpenConversation = { conversationId ->
+                    navController.navigate(Routes.chat(conversationId))
+                },
                 onPairDevice = { navController.navigate(Routes.Pair) },
+                onCreateGroup = { navController.navigate(Routes.NewGroup) },
                 onOpenSettings = { navController.navigate(Routes.Settings) },
             )
         }
@@ -89,6 +95,19 @@ fun FlashLinkApp(
                 repository = repository,
                 onBack = { navController.popBackStack() },
                 onScanQr = { navController.navigate(Routes.Scanner) },
+            )
+        }
+
+        composable(Routes.NewGroup) {
+            GroupCreateScreen(
+                repository = repository,
+                onBack = { navController.popBackStack() },
+                onGroupCreated = { groupId ->
+                    navController.navigate(Routes.chat(groupId)) {
+                        popUpTo(Routes.NewGroup) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
             )
         }
 
@@ -114,12 +133,12 @@ fun FlashLinkApp(
 
         composable(
             route = Routes.Chat,
-            arguments = listOf(navArgument("peerId") { type = NavType.StringType }),
+            arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
         ) { entry ->
-            val peerId = entry.arguments?.getString("peerId").orEmpty()
+            val conversationId = entry.arguments?.getString("conversationId").orEmpty()
             ChatScreen(
                 repository = repository,
-                peerId = peerId,
+                conversationId = conversationId,
                 onBack = { navController.popBackStack() },
             )
         }

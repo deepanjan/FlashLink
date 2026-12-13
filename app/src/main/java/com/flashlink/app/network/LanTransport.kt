@@ -3,7 +3,10 @@ package com.flashlink.app.network
 import android.media.MediaMetadataRetriever
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.ChatMessage
+import com.flashlink.app.data.Conversations
 import com.flashlink.app.data.DeliveryState
+import com.flashlink.app.data.GroupCodec
+import com.flashlink.app.data.GroupProfile
 import com.flashlink.app.data.MessageKind
 import com.flashlink.app.data.NearbyDevice
 import com.flashlink.app.data.PeerProfile
@@ -97,6 +100,10 @@ class LanTransport(private val repository: AppRepository) {
     }
 
     fun sendMessage(message: ChatMessage) {
+        if (Conversations.isGroup(message.peerId)) {
+            sendGroupMessage(message)
+            return
+        }
         val peer = repository.getPeer(message.peerId)
             ?: throw IOException("This friend is no longer paired")
         val plainText = when (message.kind) {
@@ -113,11 +120,88 @@ class LanTransport(private val repository: AppRepository) {
             contentType = message.kind.ordinal,
             payload = encrypted,
         )
-        // Prefer an already-established local socket, then the internet relay, and only
-        // open a new local connection as a fallback when no relay is configured.
+        if (!deliverFrame(peer, frame)) {
+            throw IOException("The message could not be sent")
+        }
+    }
+
+    /**
+     * Sends one group message to every other member.
+     *
+     * The message is encrypted separately for each member with the secret this
+     * phone already shares with that member, so a group never needs a shared
+     * key and never weakens the encryption of a one-to-one chat.
+     */
+    private fun sendGroupMessage(message: ChatMessage) {
+        val group = repository.getGroup(message.peerId)
+            ?: throw IOException("This group is no longer available")
+        val identity = repository.identity.value
+        val plainText = when (message.kind) {
+            MessageKind.TEXT -> message.text.toByteArray(Charsets.UTF_8)
+            MessageKind.IMAGE -> readMedia(message)
+            MessageKind.AUDIO -> readMedia(message)
+        }
+        val envelope = GroupCodec.encode(
+            groupId = group.id,
+            groupName = group.name,
+            members = group.members,
+            flag = GroupCodec.FlagMessage,
+            content = plainText,
+        )
+
+        var delivered = 0
+        var attempts = 0
+        group.members.forEach { member ->
+            if (member.id == identity.id) return@forEach
+            val peer = repository.getPeer(member.id) ?: return@forEach
+            attempts++
+            val frame = NetworkFrame(
+                type = FrameType.MESSAGE,
+                senderId = identity.id,
+                messageId = message.id,
+                timestamp = message.createdAt,
+                contentType = message.kind.ordinal,
+                payload = CryptoBox.encrypt(envelope, peer.secret),
+            )
+            if (deliverFrame(peer, frame)) delivered++
+        }
+        if (attempts == 0 || delivered == 0) {
+            throw IOException("The group could not be reached")
+        }
+    }
+
+    /** Sends the invitation that puts one member into a group. */
+    fun sendGroupInvite(group: GroupProfile, targetPeerId: String) {
+        val peer = repository.getPeer(targetPeerId) ?: return
+        val identity = repository.identity.value
+        val envelope = GroupCodec.encode(
+            groupId = group.id,
+            groupName = group.name,
+            members = group.members,
+            flag = GroupCodec.FlagInvite,
+            content = ByteArray(0),
+        )
+        val frame = NetworkFrame(
+            type = FrameType.MESSAGE,
+            senderId = identity.id,
+            messageId = "invite-${group.id}",
+            timestamp = System.currentTimeMillis(),
+            contentType = MessageKind.TEXT.ordinal,
+            payload = CryptoBox.encrypt(envelope, peer.secret),
+        )
+        deliverFrame(peer, frame)
+    }
+
+    /**
+     * Hands one encrypted frame to a friend.
+     *
+     * An already-established local socket is preferred, then the internet
+     * relay, and only a new local connection is opened as a fallback when no
+     * relay is configured.
+     */
+    private fun deliverFrame(peer: PeerProfile, frame: NetworkFrame): Boolean {
         connections[peer.id]?.takeIf { it.isAlive }?.let { liveConnection ->
-            liveConnection.writeFrame(frame)
-            return
+            return runCatching { liveConnection.writeFrame(frame) }.isSuccess
         }
         if (relayTransport.send(peer, frame)) {
             // The relay accepted the route, but it may still be offline. Try the local
@@ -131,10 +215,12 @@ class LanTransport(private val repository: AppRepository) {
                     }
                 }
             }
-            return
+            return true
         }
-        val connection = ensureConnection(peer)
-        connection.writeFrame(frame)
+        return runCatching {
+            val connection = ensureConnection(peer)
+            connection.writeFrame(frame)
+        }.isSuccess
     }
 
     private fun ensureConnection(peer: PeerProfile): PeerConnection {
@@ -328,6 +414,11 @@ class LanTransport(private val repository: AppRepository) {
             when (frame.type) {
                 FrameType.MESSAGE -> {
                     val plainText = CryptoBox.decrypt(frame.payload, peer.secret)
+                    val envelope = GroupCodec.decode(plainText)
+                    if (envelope != null) {
+                        handleGroupFrame(frame, envelope, peer, connection)
+                        return
+                    }
                     val kind = MessageKind.entries.getOrNull(frame.contentType) ?: return
                     val incoming = ChatMessage(
                         id = frame.messageId,
@@ -360,23 +451,7 @@ class LanTransport(private val repository: AppRepository) {
                         }
                     }
 
-                    val acknowledgement = CryptoBox.encrypt(
-                        "ACK".toByteArray(Charsets.UTF_8),
-                        peer.secret,
-                    )
-                    val acknowledgementFrame = NetworkFrame(
-                        type = FrameType.DELIVERY_ACK,
-                        senderId = repository.identity.value.id,
-                        messageId = frame.messageId,
-                        timestamp = System.currentTimeMillis(),
-                        contentType = 0,
-                        payload = acknowledgement,
-                    )
-                    if (connection != null) {
-                        connection.writeFrame(acknowledgementFrame)
-                    } else {
-                        relayTransport.send(peer, acknowledgementFrame)
-                    }
+                    sendAcknowledgement(frame, peer, connection)
                 }
 
                 FrameType.DELIVERY_ACK -> {
@@ -390,6 +465,128 @@ class LanTransport(private val repository: AppRepository) {
             }
         } catch (_: Exception) {
             connection?.close()
+        }
+    }
+
+    /**
+     * Handles a message that belongs to a group.
+     *
+     * The envelope is read only after the payload was decrypted with the secret
+     * that this phone shares with the sender, so a group message is as private
+     * as a one-to-one message.
+     */
+    private fun handleGroupFrame(
+        frame: NetworkFrame,
+        envelope: GroupCodec.Envelope,
+        peer: PeerProfile,
+        connection: PeerConnection?,
+    ) {
+        val identity = repository.identity.value
+        val conversationId = Conversations.groupConversationId(envelope.groupId)
+
+        if (envelope.flag == GroupCodec.FlagInvite) {
+            val group = GroupProfile(
+                id = envelope.groupId,
+                name = envelope.groupName,
+                members = envelope.members,
+                createdBy = frame.senderId,
+                createdAt = frame.timestamp,
+            )
+            if (repository.applyGroupInvite(group)) {
+                repository.receiveIncoming(
+                    ChatMessage(
+                        id = frame.messageId,
+                        peerId = conversationId,
+                        senderId = frame.senderId,
+                        recipientId = identity.id,
+                        kind = MessageKind.TEXT,
+                        text = "${peer.displayName} started the group \"${group.name}\".",
+                        createdAt = frame.timestamp,
+                        deliveryState = DeliveryState.DELIVERED,
+                    ),
+                )
+            }
+            sendAcknowledgement(frame, peer, connection)
+            return
+        }
+
+        // A message may arrive before the invitation does, so the group is
+        // created from the envelope when it is still unknown.
+        if (repository.getGroup(conversationId) == null) {
+            if (envelope.members.none { it.id == identity.id }) return
+            repository.applyGroupInvite(
+                GroupProfile(
+                    id = envelope.groupId,
+                    name = envelope.groupName,
+                    members = envelope.members,
+                    createdBy = frame.senderId,
+                    createdAt = frame.timestamp,
+                ),
+            )
+        }
+
+        val kind = MessageKind.entries.getOrNull(frame.contentType) ?: return
+        if (kind == MessageKind.TEXT) {
+            repository.receiveIncoming(
+                ChatMessage(
+                    id = frame.messageId,
+                    peerId = conversationId,
+                    senderId = frame.senderId,
+                    recipientId = identity.id,
+                    kind = kind,
+                    text = String(envelope.content, Charsets.UTF_8),
+                    createdAt = frame.timestamp,
+                    deliveryState = DeliveryState.DELIVERED,
+                ),
+            )
+        } else {
+            scope.launch {
+                val extension = if (kind == MessageKind.IMAGE) "jpg" else "m4a"
+                val file = repository.mediaStorage.saveReceived(frame.messageId, envelope.content, extension)
+                val durationMs = if (kind == MessageKind.AUDIO) {
+                    readAudioDuration(file.absolutePath)
+                } else {
+                    0L
+                }
+                repository.receiveIncoming(
+                    ChatMessage(
+                        id = frame.messageId,
+                        peerId = conversationId,
+                        senderId = frame.senderId,
+                        recipientId = identity.id,
+                        kind = kind,
+                        mediaPath = file.absolutePath,
+                        durationMs = durationMs,
+                        createdAt = frame.timestamp,
+                        deliveryState = DeliveryState.DELIVERED,
+                    ),
+                )
+            }
+        }
+        sendAcknowledgement(frame, peer, connection)
+    }
+
+    private fun sendAcknowledgement(
+        frame: NetworkFrame,
+        peer: PeerProfile,
+        connection: PeerConnection?,
+    ) {
+        val acknowledgement = CryptoBox.encrypt(
+            "ACK".toByteArray(Charsets.UTF_8),
+            peer.secret,
+        )
+        val acknowledgementFrame = NetworkFrame(
+            type = FrameType.DELIVERY_ACK,
+            senderId = repository.identity.value.id,
+            messageId = frame.messageId,
+            timestamp = System.currentTimeMillis(),
+            contentType = 0,
+            payload = acknowledgement,
+        )
+        if (connection != null) {
+            connection.writeFrame(acknowledgementFrame)
+        } else {
+            relayTransport.send(peer, acknowledgementFrame)
         }
     }
 

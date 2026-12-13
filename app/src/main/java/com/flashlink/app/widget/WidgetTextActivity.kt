@@ -43,7 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.FlashLinkApplication
 import com.flashlink.app.service.FlashLinkService
 import com.flashlink.app.ui.FlashLinkIcons
-import com.flashlink.app.ui.theme.FlashLinkTheme
+import com.flashlink.app.ui.theme.FlashLinkThemeWithPreference
 
 class WidgetTextActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,7 +53,7 @@ class WidgetTextActivity : ComponentActivity() {
         val requestedPeerId = intent.getStringExtra(ExtraPeerId).orEmpty()
 
         setContent {
-            FlashLinkTheme {
+            FlashLinkThemeWithPreference(repository) {
                 WidgetTextComposer(
                     repository = repository,
                     requestedPeerId = requestedPeerId,
@@ -75,24 +75,31 @@ private fun WidgetTextComposer(
     onFinished: () -> Unit,
 ) {
     val peers by repository.peers.collectAsStateWithLifecycle()
+    val groups by repository.groups.collectAsStateWithLifecycle()
+    val conversations = remember(peers, groups) {
+        peers.map { it.id to it.displayName } +
+            groups.map {
+                com.flashlink.app.data.Conversations.groupConversationId(it.id) to it.name
+            }
+    }
     var selectedPeerId by remember {
         mutableStateOf(
-            requestedPeerId.takeIf { id -> peers.any { it.id == id } }
-                ?: peers.firstOrNull()?.id.orEmpty(),
+            requestedPeerId.takeIf { id -> conversations.any { it.first == id } }
+                ?: conversations.firstOrNull()?.first.orEmpty(),
         )
     }
     var text by remember { mutableStateOf("") }
     var peerMenuOpen by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
-    val selectedPeer = peers.firstOrNull { it.id == selectedPeerId }
+    val selectedPeer = conversations.firstOrNull { it.first == selectedPeerId }?.second
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
 
-    LaunchedEffect(peers) {
-        if (peers.none { it.id == selectedPeerId }) {
-            selectedPeerId = peers.firstOrNull()?.id.orEmpty()
+    LaunchedEffect(conversations) {
+        if (conversations.none { it.first == selectedPeerId }) {
+            selectedPeerId = conversations.firstOrNull()?.first.orEmpty()
         }
     }
 
@@ -112,26 +119,26 @@ private fun WidgetTextComposer(
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    text = selectedPeer?.displayName ?: "Choose a friend",
+                    text = selectedPeer ?: "Choose a friend",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
 
-                if (peers.isNotEmpty()) {
+                if (conversations.isNotEmpty()) {
                     androidx.compose.foundation.layout.Box {
                         OutlinedButton(onClick = { peerMenuOpen = true }) {
-                            Text(selectedPeer?.displayName ?: "Choose friend")
+                            Text(selectedPeer ?: "Choose friend")
                         }
                         DropdownMenu(
                             expanded = peerMenuOpen,
                             onDismissRequest = { peerMenuOpen = false },
                         ) {
-                            peers.forEach { peer ->
+                            conversations.forEach { (id, name) ->
                                 DropdownMenuItem(
-                                    text = { Text(peer.displayName) },
+                                    text = { Text(name) },
                                     onClick = {
-                                        selectedPeerId = peer.id
+                                        selectedPeerId = id
                                         peerMenuOpen = false
                                     },
                                 )

@@ -51,6 +51,12 @@ class AppRepository(context: Context) {
     private val _peers = MutableStateFlow(loadPeers())
     val peers: StateFlow<List<PeerProfile>> = _peers.asStateFlow()
 
+    private val _groups = MutableStateFlow(loadGroups())
+    val groups: StateFlow<List<GroupProfile>> = _groups.asStateFlow()
+
+    private val _themeMode = MutableStateFlow(loadThemeMode())
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
     private val _nearbyDevices = MutableStateFlow<List<NearbyDevice>>(emptyList())
     val nearbyDevices: StateFlow<List<NearbyDevice>> = _nearbyDevices.asStateFlow()
 
@@ -83,6 +89,16 @@ class AppRepository(context: Context) {
     private val deliveryChannel = Channel<ChatMessage>(Channel.UNLIMITED)
     val deliveryEvents = deliveryChannel.receiveAsFlow()
 
+    /**
+     * Group invitations that still have to reach one member.
+     *
+     * The invitation travels over the same encrypted path as a normal message,
+     * so it reaches a friend who is offline as soon as the phone comes back
+     * online.
+     */
+    private val groupInviteChannel = Channel<GroupInviteRequest>(Channel.UNLIMITED)
+    val groupInvites = groupInviteChannel.receiveAsFlow()
+
     init {
         scope.launch {
             val loadedMessages = messageStore.read()
@@ -110,6 +126,100 @@ class AppRepository(context: Context) {
         if (policy == RetentionPolicy.AUTO_DELETE_7_DAYS) {
             cleanupExpiredMessages()
         }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        preferences.edit().putString(Keys.themeMode, mode.name).apply()
+        _themeMode.value = mode
+    }
+
+    /** True when the app and the widget should be drawn dark. */
+    fun isDarkTheme(systemIsDark: Boolean): Boolean = when (_themeMode.value) {
+        ThemeMode.SYSTEM -> systemIsDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    // ---------------------------------------------------------------- groups
+
+    /**
+     * Creates a group and invites the chosen friends into it.
+     *
+     * The creator is counted, so at most six friends can be added.
+     */
+    fun createGroup(name: String, memberPeerIds: List<String>): GroupProfile {
+        val identity = _identity.value
+        val selected = memberPeerIds.distinct().mapNotNull { getPeer(it) }
+        require(selected.isNotEmpty()) { "Pick at least one friend" }
+        require(selected.size + 1 <= Conversations.MaxGroupMembers) {
+            "A group can hold up to ${Conversations.MaxGroupMembers} people"
+        }
+        val members = buildList {
+            add(GroupMember(identity.id, identity.displayName))
+            selected.forEach { add(GroupMember(it.id, it.displayName)) }
+        }
+        val group = GroupProfile(
+            id = java.util.UUID.randomUUID().toString(),
+            name = name.trim().take(40).ifEmpty { "Ninja squad" },
+            members = members,
+            createdBy = identity.id,
+            createdAt = System.currentTimeMillis(),
+        )
+        _groups.update { existing ->
+            (existing.filterNot { it.id == group.id } + group)
+                .sortedBy { it.name.lowercase() }
+        }
+        saveGroups()
+        selected.forEach { peer -> groupInviteChannel.trySend(GroupInviteRequest(group, peer.id)) }
+        return group
+    }
+
+    /**
+     * Stores a group that this phone was invited to.
+     *
+     * Returns true when the group is new, so the caller can show a short note
+     * in the chat.
+     */
+    fun applyGroupInvite(group: GroupProfile): Boolean {
+        val identity = _identity.value
+        if (group.members.none { it.id == identity.id }) return false
+        if (group.members.size > Conversations.MaxGroupMembers) return false
+        val existing = _groups.value.firstOrNull { it.id == group.id }
+        if (existing != null) {
+            if (existing.name == group.name && existing.members == group.members) return false
+            _groups.update { groups ->
+                (groups.filterNot { it.id == group.id } + group).sortedBy { it.name.lowercase() }
+            }
+            saveGroups()
+            return false
+        }
+        _groups.update { groups ->
+            (groups + group).sortedBy { it.name.lowercase() }
+        }
+        saveGroups()
+        return true
+    }
+
+    fun removeGroup(conversationId: String) {
+        val groupId = Conversations.rawGroupId(conversationId)
+        _groups.update { groups -> groups.filterNot { it.id == groupId } }
+        saveGroups()
+    }
+
+    fun getGroup(conversationId: String): GroupProfile? {
+        if (!Conversations.isGroup(conversationId)) return null
+        val groupId = Conversations.rawGroupId(conversationId)
+        return _groups.value.firstOrNull { it.id == groupId }
+    }
+
+    /** True when the id addresses a friend or a group this phone can write to. */
+    fun isConversation(conversationId: String): Boolean =
+        getPeer(conversationId) != null || getGroup(conversationId) != null
+
+    /** The name shown above a chat, whether it is a friend or a group. */
+    fun conversationName(conversationId: String): String {
+        getGroup(conversationId)?.let { return it.name }
+        return getPeer(conversationId)?.displayName?.ifBlank { "Friend" } ?: "Friend"
     }
 
     /**
@@ -332,25 +442,25 @@ class AppRepository(context: Context) {
         }
     }
 
-    fun queueText(peerId: String, text: String): ChatMessage? {
+    fun queueText(conversationId: String, text: String): ChatMessage? {
         val cleanText = text.trim()
-        if (cleanText.isEmpty() || getPeer(peerId) == null) return null
+        if (cleanText.isEmpty() || !isConversation(conversationId)) return null
         val id = UUID.randomUUID().toString()
         return enqueue(
             id = id,
-            peerId = peerId,
+            peerId = conversationId,
             kind = MessageKind.TEXT,
             text = cleanText,
         )
     }
 
-    suspend fun queueImage(peerId: String, uri: Uri): ChatMessage? {
-        if (getPeer(peerId) == null) return null
+    suspend fun queueImage(conversationId: String, uri: Uri): ChatMessage? {
+        if (!isConversation(conversationId)) return null
         val id = UUID.randomUUID().toString()
         val file = mediaStorage.importImage(id, uri)
         return enqueue(
             id = id,
-            peerId = peerId,
+            peerId = conversationId,
             kind = MessageKind.IMAGE,
             mediaPath = file.absolutePath,
         )
@@ -361,11 +471,19 @@ class AppRepository(context: Context) {
         return id to mediaStorage.newAudioFile(id)
     }
 
-    fun queueAudio(peerId: String, messageId: String, file: File, durationMs: Long): ChatMessage? {
-        if (!file.exists() || getPeer(peerId) == null) return null
+    fun queueAudio(
+        conversationId: String,
+        messageId: String,
+        file: File,
+        durationMs: Long,
+    ): ChatMessage? {
+        if (!file.exists() || !isConversation(conversationId)) return null
+        // A small margin is allowed, because the recorder is stopped by a timer
+        // and the last fraction of a second is measured a little late.
+        if (durationMs > NetworkConstants.MaxVoiceNoteMs + 2_000L) return null
         return enqueue(
             id = messageId,
-            peerId = peerId,
+            peerId = conversationId,
             kind = MessageKind.AUDIO,
             mediaPath = file.absolutePath,
             durationMs = durationMs,
@@ -441,6 +559,10 @@ class AppRepository(context: Context) {
         preferences.edit().putString(Keys.peers, json.encodeToString(_peers.value)).apply()
     }
 
+    private fun saveGroups() {
+        preferences.edit().putString(Keys.groups, json.encodeToString(_groups.value)).apply()
+    }
+
     private fun loadIdentity(): DeviceIdentity {
         val id = preferences.getString(Keys.deviceId, null) ?: UUID.randomUUID().toString().also {
             preferences.edit().putString(Keys.deviceId, it).apply()
@@ -469,6 +591,16 @@ class AppRepository(context: Context) {
         return runCatching { json.decodeFromString<List<PeerProfile>>(raw) }.getOrDefault(emptyList())
     }
 
+    private fun loadGroups(): List<GroupProfile> {
+        val raw = preferences.getString(Keys.groups, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<GroupProfile>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun loadThemeMode(): ThemeMode {
+        val stored = preferences.getString(Keys.themeMode, null) ?: return ThemeMode.SYSTEM
+        return runCatching { ThemeMode.valueOf(stored) }.getOrDefault(ThemeMode.SYSTEM)
+    }
+
     private fun loadRetentionPolicy(): RetentionPolicy {
         val stored = preferences.getString(Keys.retentionPolicy, null)
             ?: return RetentionPolicy.AUTO_DELETE_7_DAYS
@@ -481,8 +613,10 @@ class AppRepository(context: Context) {
         const val deviceName = "device_name"
         const val deviceSecret = "device_secret"
         const val peers = "paired_peers"
+        const val groups = "groups"
         const val retentionPolicy = "retention_policy"
         const val relayUrl = "relay_url"
         const val relayToken = "relay_token"
+        const val themeMode = "theme_mode"
     }
 }

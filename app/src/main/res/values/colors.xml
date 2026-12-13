@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="flashlink_primary">#6750A4</color>
-    <color name="flashlink_secondary">#00897B</color>
-    <color name="flashlink_widget_background">#F8F7FF</color>
-    <color name="flashlink_widget_text">#1C1B20</color>
-    <color name="flashlink_widget_secondary">#49454F</color>
+    <!--
+        The light palette of the app. The home-screen widget is drawn by the
+        launcher, so it sets its colours directly instead of relying on the
+        resource qualifiers of the phone.
+    -->
+    <color name="flashlink_primary">#E85D04</color>
+    <color name="flashlink_secondary">#2E4A73</color>
+    <color name="flashlink_widget_background">#FFF6EA</color>
+    <color name="flashlink_widget_text">#1B1A17</color>
+    <color name="flashlink_widget_secondary">#5A5040</color>
+    <color name="flashlink_widget_accent">#E85D04</color>
+    <color name="flashlink_widget_recording">#D32F2F</color>
 </resources>

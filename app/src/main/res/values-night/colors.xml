@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The night sky palette. The widget is drawn by the launcher, which does
+        not always follow the phone's night mode, so the widget provider sets
+        every colour itself and uses these only as a fallback.
+    -->
+    <color name="flashlink_primary">#FFB68A</color>
+    <color name="flashlink_secondary">#AEC6EC</color>
+    <color name="flashlink_widget_background">#141C2B</color>
+    <color name="flashlink_widget_text">#E8E2D7</color>
+    <color name="flashlink_widget_secondary">#9FAEC4</color>
+    <color name="flashlink_widget_accent">#FF9A55</color>
+    <color name="flashlink_widget_recording">#FF5252</color>
+</resources>

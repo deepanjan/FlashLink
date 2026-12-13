@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,8 +42,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.flashlink.app.BuildConfig
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.RetentionPolicy
+import com.flashlink.app.data.ThemeMode
 import com.flashlink.app.service.MessageNotifications
 import com.flashlink.app.ui.FlashLinkIcons
 import kotlinx.coroutines.launch
@@ -57,6 +60,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val policy by repository.retentionPolicy.collectAsStateWithLifecycle()
+    val themeMode by repository.themeMode.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
     var storageRevision by remember { mutableIntStateOf(0) }
     val storageBytes = remember(messages, policy, storageRevision) {
@@ -67,7 +71,12 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Settings", fontWeight = FontWeight.Bold) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                title = { Text("Settings", fontWeight = FontWeight.Black) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(FlashLinkIcons.ArrowBack, contentDescription = "Back")
@@ -114,6 +123,49 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
+                }
+            }
+
+            Card {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            if (themeMode == ThemeMode.DARK) FlashLinkIcons.DarkMode else FlashLinkIcons.LightMode,
+                            contentDescription = null,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Appearance",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "The app and the home-screen widget follow this choice. Dark mode keeps the screen easy on the eyes at night.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    ThemeOption(
+                        title = "Follow the phone",
+                        description = "Use the light or dark setting of the phone.",
+                        selected = themeMode == ThemeMode.SYSTEM,
+                        onClick = { repository.setThemeMode(ThemeMode.SYSTEM) },
+                    )
+                    ThemeOption(
+                        title = "Always light",
+                        description = "Scroll paper colours, whatever the phone is set to.",
+                        selected = themeMode == ThemeMode.LIGHT,
+                        onClick = { repository.setThemeMode(ThemeMode.LIGHT) },
+                    )
+                    ThemeOption(
+                        title = "Always dark",
+                        description = "Night sky colours, whatever the phone is set to.",
+                        selected = themeMode == ThemeMode.DARK,
+                        onClick = { repository.setThemeMode(ThemeMode.DARK) },
+                    )
                 }
             }
 
@@ -233,6 +285,30 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            // The build number, so it is clear which update is installed.
+            Card {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Version ${BuildConfig.VersionLabel}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Build ${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -274,6 +350,37 @@ fun SettingsScreen(
 
 @Composable
 private fun RetentionOption(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeOption(
     title: String,
     description: String,
     selected: Boolean,

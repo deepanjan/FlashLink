@@ -3,9 +3,9 @@ package com.flashlink.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +32,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,21 +45,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
+import com.flashlink.app.data.Conversations
+import com.flashlink.app.data.GroupProfile
 import com.flashlink.app.data.MessageKind
 import com.flashlink.app.data.PairingCodec
 import com.flashlink.app.ui.FlashLinkIcons
+import com.flashlink.app.ui.NinjaBadgeChip
+import com.flashlink.app.ui.NinjaScrollCard
+import com.flashlink.app.ui.NinjaSectionHeader
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     repository: AppRepository,
-    onOpenPeer: (String) -> Unit,
+    onOpenConversation: (String) -> Unit,
     onPairDevice: () -> Unit,
+    onCreateGroup: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
     val identity by repository.identity.collectAsStateWithLifecycle()
     val peers by repository.peers.collectAsStateWithLifecycle()
+    val groups by repository.groups.collectAsStateWithLifecycle()
     val nearby by repository.nearbyDevices.collectAsStateWithLifecycle()
     val connectedIds by repository.connectedPeerIds.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
@@ -74,13 +83,18 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
                 title = {
                     Column {
-                        Text("FlashLink", fontWeight = FontWeight.Bold)
+                        Text("FlashLink", fontWeight = FontWeight.Black)
                         Text(
-                            text = "Private messaging on your network",
+                            text = "Shinobi messaging on your network",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                     }
                 },
@@ -110,11 +124,7 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    ),
-                ) {
+                NinjaScrollCard {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -132,17 +142,17 @@ fun HomeScreen(
                             Text(
                                 text = identity.displayName,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Black,
                             )
                             Text(
                                 text = "Your device is discoverable by name on this Wi-Fi.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
                                 text = "Friends can also reach you over mobile data.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         IconButton(onClick = { showNameDialog = true }) {
@@ -153,26 +163,54 @@ fun HomeScreen(
             }
 
             item {
-                OutlinedButton(
-                    onClick = {
-                        val invite = repository.createPairingInvite()
-                        val code = PairingCodec.encode(invite)
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("FlashLink pairing code", code))
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(FlashLinkIcons.Link, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Copy my pairing code")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val invite = repository.createPairingInvite()
+                            val code = PairingCodec.encode(invite)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("FlashLink pairing code", code))
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(FlashLinkIcons.Link, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pair code")
+                    }
+                    OutlinedButton(
+                        onClick = onCreateGroup,
+                        modifier = Modifier.weight(1f),
+                        enabled = peers.size >= 1,
+                    ) {
+                        Icon(FlashLinkIcons.Group, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("New group")
+                    }
+                }
+            }
+
+            if (groups.isNotEmpty()) {
+                item {
+                    NinjaSectionHeader(
+                        text = "Teams",
+                        trailing = "${groups.size} group${if (groups.size == 1) "" else "s"}",
+                    )
+                }
+                items(groups, key = { it.id }) { group ->
+                    val conversationId = Conversations.groupConversationId(group.id)
+                    val lastMessage = lastMessages[conversationId]
+                    GroupCard(
+                        group = group,
+                        summary = lastMessage?.let(::messageSummary),
+                        onClick = { onOpenConversation(conversationId) },
+                    )
                 }
             }
 
             item {
-                Text(
+                NinjaSectionHeader(
                     text = "Friends",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
+                    trailing = "${peers.size} paired",
                 )
             }
 
@@ -187,7 +225,7 @@ fun HomeScreen(
                         name = peer.displayName,
                         connected = connectedIds.contains(peer.id),
                         summary = lastMessage?.let(::messageSummary),
-                        onClick = { onOpenPeer(peer.id) },
+                        onClick = { onOpenConversation(peer.id) },
                     )
                 }
             }
@@ -231,11 +269,7 @@ fun HomeScreen(
             }
 
             item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    ),
-                ) {
+                NinjaScrollCard(accent = MaterialTheme.colorScheme.secondary) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "Flash from your home screen",
@@ -246,7 +280,7 @@ fun HomeScreen(
                         Text(
                             text = "Add the FlashLink widget to open a fast text, voice, or photo sheet without opening the app.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -318,6 +352,53 @@ private fun PeerCard(
                 text = if (connected) "Online" else "Offline",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (connected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupCard(
+    group: GroupProfile,
+    summary: String?,
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                FlashLinkIcons.Group,
+                contentDescription = null,
+                modifier = Modifier.size(38.dp),
+                tint = MaterialTheme.colorScheme.secondary,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = summary ?: "No messages yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                )
+            }
+            NinjaBadgeChip(
+                text = "${group.members.size}/${Conversations.MaxGroupMembers}",
+                container = MaterialTheme.colorScheme.secondary,
+                content = MaterialTheme.colorScheme.onSecondary,
             )
         }
     }

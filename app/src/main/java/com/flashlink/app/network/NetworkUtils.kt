@@ -10,6 +10,9 @@ object NetworkConstants {
     const val MaxPayloadBytes = 20 * 1024 * 1024
     const val MaxPlaintextBytes = MaxPayloadBytes - 64
 
+    /** A voice note may run for two minutes at most. */
+    const val MaxVoiceNoteMs = 120_000L
+
     /**
      * The relay that ships with the app.
      *

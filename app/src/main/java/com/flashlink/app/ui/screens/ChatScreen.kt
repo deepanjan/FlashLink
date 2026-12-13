@@ -9,17 +9,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
@@ -31,7 +35,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,52 +54,76 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
+import com.flashlink.app.network.NetworkConstants
 import com.flashlink.app.ui.FlashLinkIcons
+import com.flashlink.app.ui.RecordingIndicator
 import com.flashlink.app.ui.VoiceRecorder
+import com.flashlink.app.ui.theme.NinjaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     repository: AppRepository,
-    peerId: String,
+    conversationId: String,
     onBack: () -> Unit,
 ) {
-    val context = LocalContext.current
     val allMessages by repository.messages.collectAsStateWithLifecycle()
     val peers by repository.peers.collectAsStateWithLifecycle()
+    val groups by repository.groups.collectAsStateWithLifecycle()
     val connectedIds by repository.connectedPeerIds.collectAsStateWithLifecycle()
     val identity by repository.identity.collectAsStateWithLifecycle()
-    val peer = peers.firstOrNull { it.id == peerId }
-    val messages = remember(allMessages, peerId) { allMessages.filter { it.peerId == peerId } }
+    val peer = peers.firstOrNull { it.id == conversationId }
+    val group = groups.firstOrNull { conversationId == "group:${it.id}" }
+    val messages = remember(allMessages, conversationId) {
+        allMessages.filter { it.peerId == conversationId }
+    }
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var showGroupInfo by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
+    val title = when {
+        group != null -> group.name
+        peer != null -> peer.displayName
+        else -> "Chat"
+    }
+    val subtitle = when {
+        group != null -> "${group.members.size} members"
+        connectedIds.contains(conversationId) -> "Connected"
+        else -> "Ready to send"
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
                 title = {
                     Column {
-                        Text(peer?.displayName ?: "Chat")
+                        Text(title, fontWeight = FontWeight.Black)
                         Text(
-                            text = if (connectedIds.contains(peerId)) "Connected" else "Ready to send",
+                            text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (connectedIds.contains(peerId)) {
+                            color = if (connectedIds.contains(conversationId)) {
                                 MaterialTheme.colorScheme.secondary
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                MaterialTheme.colorScheme.onPrimaryContainer
                             },
                         )
                     }
@@ -103,25 +133,32 @@ fun ChatScreen(
                         Icon(FlashLinkIcons.ArrowBack, contentDescription = "Back")
                     }
                 },
+                actions = {
+                    if (group != null) {
+                        IconButton(onClick = { showGroupInfo = true }) {
+                            Icon(FlashLinkIcons.Group, contentDescription = "Group members")
+                        }
+                    }
+                },
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             ChatComposer(
                 repository = repository,
-                peerId = peerId,
+                conversationId = conversationId,
                 onError = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
             )
         },
     ) { padding ->
-        if (peer == null) {
+        if (peer == null && group == null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("This friend is no longer paired.")
+                Text("This chat is no longer available.")
             }
         } else if (messages.isEmpty()) {
             Box(
@@ -132,8 +169,13 @@ fun ChatScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "Send a flash to ${peer.displayName}",
+                        text = if (group != null) {
+                            "Send a flash to ${group.name}"
+                        } else {
+                            "Send a flash to ${peer?.displayName.orEmpty()}"
+                        },
                         style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Text, a quick voice note, or a photo.",
@@ -152,25 +194,93 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(messages, key = { it.id }) { message ->
+                    val outgoing = message.senderId == identity.id
+                    val senderName = if (group != null && !outgoing) {
+                        peers.firstOrNull { it.id == message.senderId }?.displayName ?: "Friend"
+                    } else {
+                        null
+                    }
                     MessageBubble(
                         message = message,
-                        outgoing = message.senderId == identity.id,
+                        outgoing = outgoing,
+                        senderName = senderName,
                     )
                 }
             }
         }
+    }
+
+    if (showGroupInfo && group != null) {
+        AlertDialog(
+            onDismissRequest = { showGroupInfo = false },
+            icon = { Icon(FlashLinkIcons.Group, contentDescription = null) },
+            title = { Text(group.name, fontWeight = FontWeight.Black) },
+            text = {
+                Column {
+                    Text(
+                        text = "Members",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    group.members.forEach { member ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                FlashLinkIcons.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (member.id == identity.id) {
+                                    "${member.displayName} (you)"
+                                } else {
+                                    member.displayName
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "A group holds up to 7 people. Everyone in it can read every message, and the text stays end-to-end encrypted.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGroupInfo = false }) { Text("Close") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showGroupInfo = false
+                        repository.removeGroup(group.id)
+                        onBack()
+                    },
+                ) {
+                    Text("Leave group", color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
     }
 }
 
 @Composable
 private fun ChatComposer(
     repository: AppRepository,
-    peerId: String,
+    conversationId: String,
     onError: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     var text by rememberSaveable { mutableStateOf("") }
     var recordingId by remember { mutableStateOf<String?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
@@ -182,10 +292,31 @@ private fun ChatComposer(
         onDispose { recorder.stopAndDiscard() }
     }
 
+    fun stopRecording() {
+        val id = recordingId
+        val file = recordingFile
+        val result = recorder.stop()
+        recordingId = null
+        recordingFile = null
+        recordingElapsed = 0L
+        if (id != null && file != null && result != null) {
+            repository.queueAudio(conversationId, id, result.first, result.second)
+        }
+    }
+
+    // The timer runs while the microphone is live and stops the note when it
+    // reaches the two minute limit.
     LaunchedEffect(recordingId) {
+        if (recordingId == null) return@LaunchedEffect
         val startedAt = System.currentTimeMillis()
         while (recordingId != null) {
-            recordingElapsed = System.currentTimeMillis() - startedAt
+            recordingElapsed = (System.currentTimeMillis() - startedAt)
+                .coerceAtMost(NetworkConstants.MaxVoiceNoteMs)
+            if (recordingElapsed >= NetworkConstants.MaxVoiceNoteMs) {
+                stopRecording()
+                onError("The voice note reached its two minute limit")
+                break
+            }
             delay(100)
         }
     }
@@ -193,7 +324,7 @@ private fun ChatComposer(
     val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             scope.launch {
-                runCatching { repository.queueImage(peerId, uri) }
+                runCatching { repository.queueImage(conversationId, uri) }
                     .onFailure { onError("Could not attach that photo") }
             }
         }
@@ -215,39 +346,32 @@ private fun ChatComposer(
         if (granted) startRecording() else onError("Microphone permission is needed for voice messages")
     }
 
-    fun stopRecording() {
-        val id = recordingId
-        val file = recordingFile
-        val result = recorder.stop()
-        recordingId = null
-        recordingFile = null
-        recordingElapsed = 0L
-        if (id != null && file != null && result != null) {
-            repository.queueAudio(peerId, id, result.first, result.second)
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .imePadding(),
     ) {
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (recordingId != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .background(NinjaPalette.RecordingRed.copy(alpha = 0.12f))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    text = "Recording  ${formatElapsed(recordingElapsed)}",
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.labelLarge,
+                RecordingIndicator(
+                    elapsedMs = recordingElapsed,
+                    maxMs = NetworkConstants.MaxVoiceNoteMs,
+                    modifier = Modifier.weight(1f),
                 )
-                Text("Tap stop to send", style = MaterialTheme.typography.labelSmall)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Tap stop to send",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         Row(
@@ -280,7 +404,11 @@ private fun ChatComposer(
                 Icon(
                     imageVector = if (recordingId != null) FlashLinkIcons.Stop else FlashLinkIcons.Mic,
                     contentDescription = if (recordingId != null) "Stop recording" else "Record a voice message",
-                    tint = if (recordingId != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    tint = if (recordingId != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                 )
             }
 
@@ -297,7 +425,7 @@ private fun ChatComposer(
                 keyboardActions = KeyboardActions(
                     onSend = {
                         if (text.isNotBlank()) {
-                            repository.queueText(peerId, text)
+                            repository.queueText(conversationId, text)
                             text = ""
                         }
                     },
@@ -307,7 +435,7 @@ private fun ChatComposer(
             FilledIconButton(
                 onClick = {
                     if (text.isNotBlank()) {
-                        repository.queueText(peerId, text)
+                        repository.queueText(conversationId, text)
                         text = ""
                     }
                 },
@@ -318,9 +446,4 @@ private fun ChatComposer(
             }
         }
     }
-}
-
-private fun formatElapsed(milliseconds: Long): String {
-    val totalSeconds = milliseconds / 1_000
-    return String.format(Locale.getDefault(), "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }

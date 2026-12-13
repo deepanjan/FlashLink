@@ -17,6 +17,15 @@ enum class DeliveryState {
     FAILED,
 }
 
+/** How the app and the home-screen widget pick their colours. */
+@Serializable
+enum class ThemeMode {
+    /** Follow the phone's light or dark setting. */
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 @Serializable
 enum class RetentionPolicy(val retentionMillis: Long?) {
     AUTO_DELETE_7_DAYS(7L * 24L * 60L * 60L * 1_000L),

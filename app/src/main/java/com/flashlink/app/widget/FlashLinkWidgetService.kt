@@ -28,10 +28,18 @@ private class FlashLinkViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
     private lateinit var repository: AppRepository
     private var messages: List<ChatMessage> = emptyList()
+    private var dark = false
 
     private companion object {
         const val TAG = "FlashLinkWidget"
+        const val LightText = 0xFF1B1A17.toInt()
+        const val LightSecondary = 0xFF5A5040.toInt()
+        const val LightAccent = 0xFFE85D04.toInt()
+        const val DarkText = 0xFFE8E2D7.toInt()
+        const val DarkSecondary = 0xFF9FAEC4.toInt()
+        const val DarkAccent = 0xFFFF9A55.toInt()
     }
+
     private val thumbnailCache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -55,15 +63,34 @@ private class FlashLinkViewsFactory(
 
     override fun getViewAt(position: Int): RemoteViews {
         val message = messages.getOrNull(position) ?: return getLoadingView()
+        val group = repository.getGroup(message.peerId)
         val peer = repository.getPeer(message.peerId)
         val outgoing = message.senderId == repository.identity.value.id
-        val senderName = if (outgoing) {
-            "You${peer?.displayName?.let { " → $it" }.orEmpty()}"
-        } else {
-            peer?.displayName ?: "Friend"
+        val senderName = when {
+            group != null && outgoing -> "You → ${group.name}"
+            group != null -> {
+                val sender = repository.getPeer(message.senderId)?.displayName ?: "Friend"
+                "$sender → ${group.name}"
+            }
+            outgoing -> "You${peer?.displayName?.let { " → $it" }.orEmpty()}"
+            else -> peer?.displayName ?: "Friend"
         }
 
         val views = RemoteViews(context.packageName, R.layout.widget_message_row)
+        val accent = if (dark) DarkAccent else LightAccent
+        val bodyText = if (dark) DarkText else LightText
+        val secondaryText = if (dark) DarkSecondary else LightSecondary
+        val buttonBackground = if (dark) {
+            R.drawable.widget_button_background_dark
+        } else {
+            R.drawable.widget_button_background_light
+        }
+        views.setTextColor(R.id.widget_message_sender, accent)
+        views.setTextColor(R.id.widget_message_time, secondaryText)
+        views.setTextColor(R.id.widget_message_text, bodyText)
+        views.setTextColor(R.id.widget_message_audio_play, accent)
+        views.setTextColor(R.id.widget_message_audio_duration, accent)
+        views.setInt(R.id.widget_message_audio, "setBackgroundResource", buttonBackground)
         views.setTextViewText(R.id.widget_message_sender, senderName)
         views.setTextViewText(
             R.id.widget_message_time,
@@ -150,6 +177,10 @@ private class FlashLinkViewsFactory(
         messages = repository.messages.value
             .sortedByDescending { it.createdAt }
             .take(100)
+        val systemIsDark = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        dark = repository.isDarkTheme(systemIsDark)
     }
 
     private fun thumbnail(message: ChatMessage): Bitmap? {

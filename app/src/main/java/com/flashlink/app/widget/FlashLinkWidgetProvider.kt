@@ -6,14 +6,17 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.RemoteViews
+import androidx.core.app.PendingIntentCompat
 import com.flashlink.app.BuildConfig
 import com.flashlink.app.FlashLinkApplication
 import com.flashlink.app.R
+import com.flashlink.app.network.NetworkConstants
 
 class FlashLinkWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
@@ -26,6 +29,20 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val TAG = "FlashLinkWidget"
+
+        /** The colours of the scroll paper, used when the widget is light. */
+        private const val LightBackground = 0xFFFFF6EA.toInt()
+        private const val LightText = 0xFF1B1A17.toInt()
+        private const val LightSecondary = 0xFF5A5040.toInt()
+        private const val LightAccent = 0xFFE85D04.toInt()
+
+        /** The colours of the night sky, used when the widget is dark. */
+        private const val DarkBackground = 0xFF141C2B.toInt()
+        private const val DarkText = 0xFFE8E2D7.toInt()
+        private const val DarkSecondary = 0xFF9FAEC4.toInt()
+        private const val DarkAccent = 0xFFFF9A55.toInt()
+
+        private const val RecordingRed = 0xFFD32F2F.toInt()
 
         fun updateAll(context: Context) {
             val appContext = context.applicationContext
@@ -47,10 +64,38 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
         ) {
             val repository = (context.applicationContext as FlashLinkApplication).repository
             val peers = repository.peers.value
+            val groups = repository.groups.value
             val messages = repository.messages.value
             val connectedIds = repository.connectedPeerIds.value
 
             val views = RemoteViews(context.packageName, R.layout.widget_flashlink)
+
+            // The launcher draws the widget, so the colours are set here instead
+            // of being left to the resource qualifiers of the phone. This way
+            // the widget always follows the choice made in Settings.
+            val systemIsDark = (context.resources.configuration.uiMode and
+                Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val dark = repository.isDarkTheme(systemIsDark)
+            val accent = if (dark) DarkAccent else LightAccent
+            val bodyText = if (dark) DarkText else LightText
+            val secondaryText = if (dark) DarkSecondary else LightSecondary
+            val background = if (dark) R.drawable.widget_background_dark else R.drawable.widget_background_light
+            val buttonBackground = if (dark) {
+                R.drawable.widget_button_background_dark
+            } else {
+                R.drawable.widget_button_background_light
+            }
+
+            views.setInt(R.id.widget_root, "setBackgroundResource", background)
+            views.setTextColor(R.id.widget_title, accent)
+            views.setTextColor(R.id.widget_status, secondaryText)
+            views.setTextColor(R.id.widget_empty, secondaryText)
+            views.setTextColor(R.id.widget_type, accent)
+            views.setTextColor(R.id.widget_photo, accent)
+            views.setInt(R.id.widget_type, "setBackgroundResource", buttonBackground)
+            views.setInt(R.id.widget_photo, "setBackgroundResource", buttonBackground)
+            views.setInt(R.id.widget_recording_bar, "setBackgroundResource", buttonBackground)
+
             views.setTextViewText(
                 R.id.widget_title,
                 context.getString(R.string.widget_title),
@@ -58,7 +103,7 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(
                 R.id.widget_status,
                 when {
-                    peers.isEmpty() -> context.getString(R.string.widget_no_friends)
+                    peers.isEmpty() && groups.isEmpty() -> context.getString(R.string.widget_no_friends)
                     connectedIds.isNotEmpty() -> context.resources.getQuantityString(
                         R.plurals.widget_connected_count,
                         connectedIds.size,
@@ -66,8 +111,8 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                     )
                     else -> context.resources.getQuantityString(
                         R.plurals.widget_local_count,
-                        peers.size,
-                        peers.size,
+                        peers.size + groups.size,
+                        peers.size + groups.size,
                     )
                 },
             )
@@ -75,6 +120,29 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                 R.id.widget_empty,
                 if (messages.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE,
             )
+
+            // The red light of the recording, with the time that is left.
+            val recordingActive = WidgetRecordingState.isActive(context)
+            views.setViewVisibility(
+                R.id.widget_recording_bar,
+                if (recordingActive) android.view.View.VISIBLE else android.view.View.GONE,
+            )
+            if (recordingActive) {
+                val elapsed = WidgetRecordingState.elapsedMs(context)
+                views.setTextViewText(
+                    R.id.widget_recording,
+                    context.getString(R.string.widget_recording_live, formatWidgetClock(elapsed)),
+                )
+                views.setTextViewText(
+                    R.id.widget_recording_limit,
+                    context.getString(
+                        R.string.widget_recording_limit,
+                        formatWidgetClock(NetworkConstants.MaxVoiceNoteMs),
+                    ),
+                )
+                views.setTextColor(R.id.widget_recording, RecordingRed)
+                views.setTextColor(R.id.widget_recording_limit, RecordingRed)
+            }
 
             val serviceIntent = Intent(context, FlashLinkWidgetService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
@@ -95,15 +163,26 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                 messageActionTemplateIntent(context, widgetId),
             )
 
-            val latestPeerId = messages.maxByOrNull { it.createdAt }?.peerId
-                ?.takeIf { peerId -> peers.any { it.id == peerId } }
+            // The quick actions go to the chat that was used last, whether that
+            // is a friend or a team.
+            val latestConversationId = messages.maxByOrNull { it.createdAt }
+                ?.peerId
+                ?.takeIf { conversationId -> repository.isConversation(conversationId) }
                 ?: peers.firstOrNull()?.id.orEmpty()
-            val recordingActive = WidgetRecordingState.isActive(context)
-            val actionPeerId = WidgetRecordingState.activePeerId(context) ?: latestPeerId
+            val actionPeerId = WidgetRecordingState.activePeerId(context) ?: latestConversationId
+
             views.setTextViewText(
                 R.id.widget_voice,
-                context.getString(if (recordingActive) R.string.widget_stop else R.string.widget_voice),
+                context.getString(
+                    if (recordingActive) R.string.widget_stop else R.string.widget_voice,
+                ),
             )
+            views.setTextColor(
+                R.id.widget_voice,
+                if (recordingActive) RecordingRed else accent,
+            )
+            views.setInt(R.id.widget_voice, "setBackgroundResource", buttonBackground)
+
             views.setOnClickPendingIntent(
                 R.id.widget_type,
                 activityActionIntent(
@@ -111,7 +190,7 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                     WidgetTextActivity::class.java,
                     widgetId,
                     1,
-                    latestPeerId,
+                    latestConversationId,
                 ),
             )
             views.setOnClickPendingIntent(
@@ -125,7 +204,7 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                     WidgetPhotoActivity::class.java,
                     widgetId,
                     3,
-                    latestPeerId,
+                    latestConversationId,
                 ),
             )
             manager.updateAppWidget(widgetId, views)
@@ -195,6 +274,9 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
          * tapped adds its own data through a fill-in intent, which the system
          * merges into this PendingIntent. That only happens for a mutable
          * PendingIntent, so the flag is required here.
+         *
+         * The mutability is asked for through `PendingIntentCompat`, because
+         * the constant of the platform is not part of the public API.
          */
         private fun messageActionTemplateIntent(
             context: Context,
@@ -204,11 +286,17 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                 action = WidgetActionReceiver.ActionPlayVoice
                 data = Uri.parse("flashlink://widget/$widgetId/action/message")
             }
-            return PendingIntent.getBroadcast(
+            return PendingIntentCompat.getBroadcast(
                 context,
                 widgetId * 10 + 4,
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                PendingIntent.FLAG_UPDATE_CURRENT,
+                true,
+            ) ?: PendingIntent.getBroadcast(
+                context,
+                widgetId * 10 + 4,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
     }

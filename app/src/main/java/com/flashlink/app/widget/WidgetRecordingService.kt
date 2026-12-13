@@ -14,10 +14,20 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.flashlink.app.FlashLinkApplication
 import com.flashlink.app.R
+import com.flashlink.app.network.NetworkConstants
 import com.flashlink.app.service.FlashLinkService
 import com.flashlink.app.service.NotificationChannels
 import com.flashlink.app.ui.VoiceRecorder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 
 class WidgetRecordingService : Service() {
     private lateinit var repository: com.flashlink.app.data.AppRepository
@@ -25,6 +35,8 @@ class WidgetRecordingService : Service() {
     private var recordingId: String? = null
     private var recordingFile: File? = null
     private var peerId: String = ""
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var ticker: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -63,17 +75,19 @@ class WidgetRecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        ticker?.cancel()
         if (WidgetRecordingState.isActive(this)) {
             recorder.stopAndDiscard()
             WidgetRecordingState.setActive(this, false, null)
             FlashLinkWidgetProvider.updateAll(this)
         }
+        scope.cancel()
         super.onDestroy()
     }
 
     private fun startRecording(targetPeerId: String) {
         if (WidgetRecordingState.isActive(this)) return
-        if (targetPeerId.isBlank() || repository.getPeer(targetPeerId) == null) {
+        if (targetPeerId.isBlank() || !repository.isConversation(targetPeerId)) {
             stopSelf()
             return
         }
@@ -96,6 +110,20 @@ class WidgetRecordingService : Service() {
         WidgetRecordingState.setActive(this, true, targetPeerId)
         startAsForeground("Recording voice note…")
         FlashLinkWidgetProvider.updateAll(this)
+
+        // The widget has to show that the microphone is live and how much of
+        // the two minutes is left, so it is refreshed every second.
+        ticker?.cancel()
+        ticker = scope.launch {
+            while (isActive && WidgetRecordingState.isActive(this@WidgetRecordingService)) {
+                if (recorder.hasReachedLimit) {
+                    stopRecording(send = true)
+                    break
+                }
+                FlashLinkWidgetProvider.updateAll(this@WidgetRecordingService)
+                delay(1_000L)
+            }
+        }
     }
 
     private fun stopRecording(send: Boolean) {
@@ -104,6 +132,8 @@ class WidgetRecordingService : Service() {
         val result = recorder.stop()
         recordingId = null
         recordingFile = null
+        ticker?.cancel()
+        ticker = null
         WidgetRecordingState.setActive(this, false, null)
 
         if (send && id != null && file != null && result != null && peerId.isNotBlank()) {
@@ -174,18 +204,38 @@ object WidgetRecordingState {
     private const val PreferencesName = "flashlink_widget_recording"
     private const val KeyActive = "active"
     private const val KeyPeerId = "peer_id"
+    private const val KeyStartedAt = "started_at"
 
     fun isActive(context: Context): Boolean = preferences(context).getBoolean(KeyActive, false)
 
     fun activePeerId(context: Context): String? = preferences(context).getString(KeyPeerId, null)
 
+    /** How long the note in the widget has been running, in milliseconds. */
+    fun elapsedMs(context: Context): Long {
+        if (!isActive(context)) return 0L
+        val startedAt = preferences(context).getLong(KeyStartedAt, 0L)
+        if (startedAt <= 0L) return 0L
+        val elapsed = System.currentTimeMillis() - startedAt
+        return elapsed.coerceIn(0L, NetworkConstants.MaxVoiceNoteMs)
+    }
+
     fun setActive(context: Context, active: Boolean, peerId: String?) {
         preferences(context).edit()
             .putBoolean(KeyActive, active)
             .putString(KeyPeerId, peerId)
+            .putLong(
+                KeyStartedAt,
+                if (active) System.currentTimeMillis() else 0L,
+            )
             .apply()
     }
 
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(PreferencesName, Context.MODE_PRIVATE)
+}
+
+/** Formats a number of milliseconds as `m:ss`. */
+internal fun formatWidgetClock(milliseconds: Long): String {
+    val totalSeconds = milliseconds.coerceAtLeast(0L) / 1_000
+    return String.format(Locale.getDefault(), "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }

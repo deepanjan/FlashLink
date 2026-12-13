@@ -12,6 +12,9 @@
     <string name="widget_loading">Loading messages…</string>
     <string name="widget_no_friends">No friends</string>
     <string name="widget_play_voice">▶</string>
+    <string name="widget_recording">Recording a voice note</string>
+    <string name="widget_recording_live">Recording %1$s</string>
+    <string name="widget_recording_limit">max %1$s</string>
     <plurals name="widget_connected_count">
         <item quantity="one">%1$d online</item>
         <item quantity="other">%1$d online</item>
