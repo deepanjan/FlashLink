@@ -50,6 +50,12 @@ relay/
 ├── src/main/java/com/flashlink/relay/   Dependency-free Java 17 WebSocket relay
 ├── src/test/java/com/flashlink/relay/   Standalone relay integration test
 └── Dockerfile                           Container image for the relay
+
+relay-worker/
+├── src/index.ts                         Cloudflare Worker entry point
+├── src/relay.ts                         Relay logic in one Durable Object
+├── src/protocol.ts                      Binary wire protocol
+└── test/relay.test.mjs                  Protocol test suite
 ```
 
 ## Build prerequisites
@@ -165,6 +171,26 @@ relay.example.com {
 }
 ```
 
+### Free permanent relay (recommended)
+
+[`relay-worker/`](relay-worker/README.md) is the same protocol as a Cloudflare
+Worker. It runs on Cloudflare's free plan, so it costs nothing and does not
+expire, and it needs no server of your own:
+
+```bash
+cd relay-worker
+npm install
+npx wrangler login
+npx wrangler deploy
+```
+
+That prints a permanent address such as
+`wss://flashlink-relay.<your-account-subdomain>.relay.example.com`. Enter it in
+**Settings → Internet relay** on every phone. The free plan allows 100,000
+requests a day and 32 MiB WebSocket messages, which is far more than 50 people
+need; an idle phone costs nothing because the relay hibernates between
+messages.
+
 ## Permissions
 
 - **Camera:** scan a friend's pairing QR code.
@@ -208,7 +234,7 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 
 ## Current boundaries
 
-- Local Wi-Fi/Ethernet and the optional relay are both supported, but the relay must be deployed by the user; the app does not ship with a hosted server.
+- Local Wi-Fi/Ethernet and the optional relay are both supported. The relay has to be deployed by the user; the app does not ship with a hosted server, but [`relay-worker/`](relay-worker/README.md) deploys a free permanent one to Cloudflare with one command.
 - The relay still sees connection metadata (IP address, timing, and inbox identifiers), even though it cannot read message contents.
 - Pairing trusts the first code shared by a friend. There is no contact-key verification screen yet.
 - Background behavior is tuned for modern Android foreground-service rules and may still require the user to keep the app installed and notifications enabled.
@@ -229,3 +255,12 @@ The relay has its own standalone integration test:
 ```
 
 It starts the relay, checks `/health`, queues a route for an offline inbox, and verifies online and offline delivery.
+
+The Cloudflare Worker relay has a protocol test suite that speaks the same
+binary protocol against a local Worker:
+
+```bash
+cd relay-worker
+npm run dev    # in one terminal
+npm test       # in another
+```
