@@ -7,6 +7,7 @@ import android.util.LruCache
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import com.flashlink.app.BuildConfig
 import com.flashlink.app.FlashLinkApplication
 import com.flashlink.app.R
 import com.flashlink.app.data.AppRepository
@@ -27,6 +28,10 @@ private class FlashLinkViewsFactory(
 ) : RemoteViewsService.RemoteViewsFactory {
     private lateinit var repository: AppRepository
     private var messages: List<ChatMessage> = emptyList()
+
+    private companion object {
+        const val TAG = "FlashLinkWidget"
+    }
     private val thumbnailCache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -34,10 +39,16 @@ private class FlashLinkViewsFactory(
     override fun onCreate() {
         repository = (context.applicationContext as FlashLinkApplication).repository
         refresh()
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(TAG, "factory created with ${messages.size} messages")
+        }
     }
 
     override fun onDataSetChanged() {
         refresh()
+        if (BuildConfig.DEBUG) {
+            android.util.Log.i(TAG, "data set changed, now ${messages.size} messages")
+        }
     }
 
     override fun getCount(): Int = messages.size
@@ -89,17 +100,22 @@ private class FlashLinkViewsFactory(
                 )
                 val mediaPath = message.mediaPath
                 if (mediaPath != null) {
-                    val playIntent = Intent(context, WidgetPlaybackService::class.java).apply {
-                        action = WidgetPlaybackService.ActionPlay
+                    // Rows served by a RemoteViewsFactory cannot carry a
+                    // PendingIntent of their own: RemoteViews drops
+                    // `setOnClickPendingIntent` for every collection item. The
+                    // tap therefore travels through the pending intent template
+                    // of the list, and the row only fills in the data of the
+                    // voice note that should play.
+                    val fillInIntent = Intent().apply {
                         putExtra(WidgetPlaybackService.ExtraPath, mediaPath)
                     }
-                    val playPendingIntent = android.app.PendingIntent.getForegroundService(
-                        context,
-                        message.id.hashCode(),
-                        playIntent,
-                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+                    views.setOnClickFillInIntent(
+                        R.id.widget_message_audio_play,
+                        fillInIntent,
                     )
-                    views.setOnClickPendingIntent(R.id.widget_message_audio_play, playPendingIntent)
+                    if (BuildConfig.DEBUG) {
+                        android.util.Log.i(TAG, "play button for ${message.id} -> $mediaPath")
+                    }
                 }
             }
         }
@@ -115,16 +131,25 @@ private class FlashLinkViewsFactory(
     override fun getItemId(position: Int): Long =
         messages.getOrNull(position)?.id?.hashCode()?.toLong() ?: position.toLong()
 
-    override fun hasStableIds(): Boolean = true
+    /**
+     * Stable ids make the launcher cache a row's RemoteViews under the message
+     * id. That cache keeps the click intent of the first render, so a newly
+     * installed build would keep firing the old action. Without stable ids the
+     * launcher always asks the factory for the current row.
+     */
+    override fun hasStableIds(): Boolean = false
 
     override fun onDestroy() {
         thumbnailCache.evictAll()
     }
 
     private fun refresh() {
+        // Newest first: the widget only has room for a handful of rows, so the
+        // latest message has to sit at the top instead of relying on a scroll
+        // position that a data refresh would reset.
         messages = repository.messages.value
-            .sortedBy { it.createdAt }
-            .takeLast(100)
+            .sortedByDescending { it.createdAt }
+            .take(100)
     }
 
     private fun thumbnail(message: ChatMessage): Bitmap? {

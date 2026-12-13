@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.camera.core.ImageProxy
+import com.flashlink.app.BuildConfig
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -13,6 +15,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.Result
 import com.google.zxing.common.HybridBinarizer
 import java.io.InputStream
+import java.nio.ByteBuffer
 
 /**
  * Lightweight QR decoding built on ZXing.
@@ -28,6 +31,7 @@ import java.io.InputStream
  */
 object QrDecoder {
     private const val MaxGalleryDimension = 1_600
+    private const val TAG = "FlashLinkQr"
 
     /** Luminance scratch buffer for the camera path, reused per analyzer thread. */
     private val cameraLuminance = ThreadLocal<ByteArray>()
@@ -45,9 +49,73 @@ object QrDecoder {
         val height = image.height
         if (width <= 0 || height <= 0) return null
 
+        logLayout(image, plane, width, height)
+
         val luminance = luminanceFromPlane(plane, width, height) ?: return null
-        return decodeLuminance(luminance, width, height)
+        val decoded = decodeLuminance(luminance, width, height)
+        if (decoded != null && BuildConfig.DEBUG) {
+            Log.i(TAG, "decoded a code from the camera")
+        }
+        return decoded
     }
+
+    @Volatile
+    private var lastLayout: String? = null
+
+    private fun logLayout(
+        image: ImageProxy,
+        plane: ImageProxy.PlaneProxy,
+        width: Int,
+        height: Int,
+    ) {
+        if (!BuildConfig.DEBUG) return
+        val buffer = plane.buffer
+        val layout = "w=$width h=$height planes=${image.planes.size} rowStride=${plane.rowStride} " +
+            "pixelStride=${plane.pixelStride} limit=${buffer.limit()} capacity=${buffer.capacity()}"
+        if (layout != lastLayout) {
+            lastLayout = layout
+            Log.i(TAG, "camera frame $layout")
+        }
+    }
+
+    /**
+     * Copies one camera plane into a packed luminance buffer.
+     *
+     * Camera planes are padded: a row can be wider than the frame and the last row
+     * can be short, so the copy has to follow the real row and pixel strides.
+     */
+    internal fun luminanceFromBuffer(
+        buffer: ByteBuffer,
+        rowStride: Int,
+        pixelStride: Int,
+        width: Int,
+        height: Int,
+    ): ByteArray? = runCatching {
+        buffer.rewind()
+        val required = width * height
+        val cached = cameraLuminance.get()
+        val luminance = if (cached != null && cached.size >= required) {
+            cached
+        } else {
+            ByteArray(required).also { cameraLuminance.set(it) }
+        }
+        val row = ByteArray(rowStride)
+        var outputIndex = 0
+
+        for (y in 0 until height) {
+            val available = buffer.remaining()
+            if (available <= 0) break
+            val bytesToRead = minOf(rowStride, available)
+            buffer.get(row, 0, bytesToRead)
+            var inputIndex = 0
+            for (x in 0 until width) {
+                if (inputIndex >= bytesToRead) break
+                luminance[outputIndex++] = row[inputIndex]
+                inputIndex += pixelStride
+            }
+        }
+        if (outputIndex < required / 2) null else luminance
+    }.getOrNull()
 
     /** Decodes a QR code from an image in the device library. */
     fun decode(context: Context, uri: Uri): String? {
@@ -89,7 +157,7 @@ object QrDecoder {
         return decodeLuminance(target, width, height)
     }
 
-    private fun decodeLuminance(luminance: ByteArray, width: Int, height: Int): String? = runCatching {
+    internal fun decodeLuminance(luminance: ByteArray, width: Int, height: Int): String? = runCatching {
         val source = PlanarYUVLuminanceSource(
             luminance,
             width,
@@ -120,35 +188,13 @@ object QrDecoder {
         plane: ImageProxy.PlaneProxy,
         width: Int,
         height: Int,
-    ): ByteArray? = runCatching {
-        val buffer = plane.buffer
-        buffer.rewind()
-        val rowStride = plane.rowStride
-        val pixelStride = plane.pixelStride
-        val required = width * height
-        val cached = cameraLuminance.get()
-        val luminance = if (cached != null && cached.size >= required) {
-            cached
-        } else {
-            ByteArray(required).also { cameraLuminance.set(it) }
-        }
-        val row = ByteArray(rowStride)
-        var outputIndex = 0
-
-        for (y in 0 until height) {
-            val available = buffer.remaining()
-            if (available <= 0) break
-            val bytesToRead = minOf(rowStride, available)
-            buffer.get(row, 0, bytesToRead)
-            var inputIndex = 0
-            for (x in 0 until width) {
-                if (inputIndex >= bytesToRead) break
-                luminance[outputIndex++] = row[inputIndex]
-                inputIndex += pixelStride
-            }
-        }
-        if (outputIndex < required / 2) null else luminance
-    }.getOrNull()
+    ): ByteArray? = luminanceFromBuffer(
+        buffer = plane.buffer,
+        rowStride = plane.rowStride,
+        pixelStride = plane.pixelStride,
+        width = width,
+        height = height,
+    )
 
     private fun decodeBitmap(context: Context, uri: Uri): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }

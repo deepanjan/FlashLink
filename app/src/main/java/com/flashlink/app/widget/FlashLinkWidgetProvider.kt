@@ -7,7 +7,11 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.widget.RemoteViews
+import com.flashlink.app.BuildConfig
 import com.flashlink.app.FlashLinkApplication
 import com.flashlink.app.R
 
@@ -21,12 +25,19 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        private const val TAG = "FlashLinkWidget"
+
         fun updateAll(context: Context) {
-            val manager = AppWidgetManager.getInstance(context)
-            val component = ComponentName(context, FlashLinkWidgetProvider::class.java)
-            val widgetIds = manager.getAppWidgetIds(component)
-            if (widgetIds.isEmpty()) return
-            widgetIds.forEach { widgetId -> updateWidget(context, manager, widgetId) }
+            val appContext = context.applicationContext
+            // Widget updates arrive from background workers, but RemoteViews have to
+            // be applied on the main thread.
+            Handler(Looper.getMainLooper()).post {
+                val manager = AppWidgetManager.getInstance(appContext)
+                val component = ComponentName(appContext, FlashLinkWidgetProvider::class.java)
+                val widgetIds = manager.getAppWidgetIds(component)
+                if (widgetIds.isEmpty()) return@post
+                widgetIds.forEach { widgetId -> updateWidget(appContext, manager, widgetId) }
+            }
         }
 
         private fun updateWidget(
@@ -73,9 +84,16 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
             @Suppress("DEPRECATION")
             views.setRemoteAdapter(R.id.widget_messages, serviceIntent)
             views.setEmptyView(R.id.widget_messages, R.id.widget_empty)
-            if (messages.isNotEmpty()) {
-                views.setScrollPosition(R.id.widget_messages, messages.lastIndex)
-            }
+
+            // A row served by a RemoteViewsFactory cannot carry a PendingIntent
+            // of its own: RemoteViews drops `setOnClickPendingIntent` for every
+            // collection item. The supported route is one template on the list
+            // plus a fill-in intent per row, so the template has to stay
+            // mutable for the row's extras to be merged into it.
+            views.setPendingIntentTemplate(
+                R.id.widget_messages,
+                messageActionTemplateIntent(context, widgetId),
+            )
 
             val latestPeerId = messages.maxByOrNull { it.createdAt }?.peerId
                 ?.takeIf { peerId -> peers.any { it.id == peerId } }
@@ -111,6 +129,17 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                 ),
             )
             manager.updateAppWidget(widgetId, views)
+
+            // Re-applying the same RemoteViews does not refresh a collection: the
+            // launcher keeps the adapter it already built. This call is what makes
+            // the factory re-read the message list, so the widget follows new
+            // messages instead of freezing on the last rendered set. It has to
+            // come after the update, otherwise the new adapter discards it.
+            @Suppress("DEPRECATION")
+            manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_messages)
+            if (BuildConfig.DEBUG) {
+                Log.i(TAG, "widget $widgetId refreshed with ${messages.size} messages")
+            }
         }
 
         private fun activityActionIntent(
@@ -127,6 +156,11 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS,
                 )
+                // PendingIntents with the same intent filter are the same
+                // PendingIntent, no matter what the request code says, so the
+                // data URI is what keeps one widget from firing another one's
+                // action.
+                data = Uri.parse("flashlink://widget/$widgetId/action/$actionOffset")
             }
             return PendingIntent.getActivity(
                 context,
@@ -144,12 +178,37 @@ class FlashLinkWidgetProvider : AppWidgetProvider() {
             val intent = Intent(context, WidgetActionReceiver::class.java).apply {
                 action = WidgetActionReceiver.ActionToggleRecording
                 putExtra(WidgetRecordingService.ExtraPeerId, peerId)
+                data = Uri.parse("flashlink://widget/$widgetId/action/recording")
             }
             return PendingIntent.getBroadcast(
                 context,
                 widgetId * 10 + 2,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        /**
+         * Template for taps inside the message list.
+         *
+         * The template only carries the action and the target. The row that was
+         * tapped adds its own data through a fill-in intent, which the system
+         * merges into this PendingIntent. That only happens for a mutable
+         * PendingIntent, so the flag is required here.
+         */
+        private fun messageActionTemplateIntent(
+            context: Context,
+            widgetId: Int,
+        ): PendingIntent {
+            val intent = Intent(context, WidgetActionReceiver::class.java).apply {
+                action = WidgetActionReceiver.ActionPlayVoice
+                data = Uri.parse("flashlink://widget/$widgetId/action/message")
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                widgetId * 10 + 4,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
         }
     }

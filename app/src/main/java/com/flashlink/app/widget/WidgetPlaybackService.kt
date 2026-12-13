@@ -15,6 +15,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import com.flashlink.app.BuildConfig
 import com.flashlink.app.R
 import com.flashlink.app.service.NotificationChannels
 import java.io.File
@@ -33,6 +34,9 @@ class WidgetPlaybackService : Service() {
             ActionStop -> stopPlayback()
             else -> {
                 val path = intent?.getStringExtra(ExtraPath).orEmpty()
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.i(TAG, "play requested for '$path'")
+                }
                 startPlayback(path)
             }
         }
@@ -149,5 +153,6 @@ class WidgetPlaybackService : Service() {
         const val ActionStop = "com.flashlink.app.widget.STOP_AUDIO"
         const val ExtraPath = "media_path"
         private const val NotificationId = 83
+        private const val TAG = "FlashLinkWidget"
     }
 }

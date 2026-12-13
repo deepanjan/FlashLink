@@ -11,7 +11,10 @@ object QrCode {
     fun create(content: String, size: Int = 720): Bitmap? = runCatching {
         val hints = mapOf(
             EncodeHintType.MARGIN to 1,
-            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+            // A screen-to-camera scan has no print noise to recover from, and the
+            // lower error correction keeps the module count down. A denser QR is
+            // far easier to read from the other phone's display.
+            EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L,
             EncodeHintType.CHARACTER_SET to "UTF-8",
         )
         val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size, hints)

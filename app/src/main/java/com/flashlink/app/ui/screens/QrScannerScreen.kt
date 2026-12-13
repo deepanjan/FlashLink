@@ -243,9 +243,13 @@ private fun QrCameraPreview(
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
                             .setResolutionStrategy(
+                                // A 4:3 size the camera actually offers. Asking for
+                                // 1280x720 silently fell back to 960x720, which left
+                                // too few pixels per module to read a dense pairing
+                                // code from the other phone's screen.
                                 ResolutionStrategy(
-                                    Size(1280, 720),
-                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER,
+                                    Size(1280, 960),
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
                                 ),
                             )
                             .build(),

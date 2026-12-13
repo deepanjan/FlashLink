@@ -42,7 +42,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +68,12 @@ fun PairScreen(
     val peers by repository.peers.collectAsStateWithLifecycle()
     val invite = repository.createPairingInvite()
     val code = PairingCodec.encode(invite)
-    val qrBitmap = remember(code) { QrCode.create(code) }
+    // Render the code at the exact pixel width it is shown at. A sharp, large QR
+    // is what makes a direct scan from the other phone's screen work.
+    val density = LocalDensity.current
+    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val qrSize = (screenWidthPx - with(density) { 72.dp.roundToPx() }).coerceIn(320, 1400)
+    val qrBitmap = remember(code, qrSize) { QrCode.create(code, qrSize) }
     var enteredCode by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -112,8 +120,9 @@ fun PairScreen(
                             Image(
                                 bitmap = qrBitmap.asImageBitmap(),
                                 contentDescription = "FlashLink pairing QR code",
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(230.dp)
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp)),
                             )
                         } else {

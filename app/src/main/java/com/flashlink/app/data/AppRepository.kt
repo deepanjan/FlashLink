@@ -173,7 +173,11 @@ class AppRepository(context: Context) {
             port = NetworkConstants.MessagePort,
             secret = current.secret,
             relayUrl = configuredRelay,
-            relayInbox = configuredRelay?.let { relayInbox() },
+            // The relay inbox is derived on the receiving phone from the device id
+            // and the shared secret, so leaving it out keeps the QR code small.
+            // Every extra character adds a module and makes the code harder to
+            // scan from the other phone's screen.
+            relayInbox = null,
         )
     }
 
