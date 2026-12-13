@@ -63,9 +63,7 @@ class AppRepository(context: Context) {
     private val _retentionPolicy = MutableStateFlow(loadRetentionPolicy())
     val retentionPolicy: StateFlow<RetentionPolicy> = _retentionPolicy.asStateFlow()
 
-    private val _relayUrl = MutableStateFlow(
-        preferences.getString(Keys.relayUrl, "").orEmpty().trim(),
-    )
+    private val _relayUrl = MutableStateFlow(loadRelayUrl())
     val relayUrl: StateFlow<String> = _relayUrl.asStateFlow()
 
     private val _relayConnected = MutableStateFlow(false)
@@ -107,6 +105,40 @@ class AppRepository(context: Context) {
         if (policy == RetentionPolicy.AUTO_DELETE_7_DAYS) {
             cleanupExpiredMessages()
         }
+    }
+
+    /**
+     * Reads the relay address, falling back to the relay that ships with the app.
+     *
+     * The fallback is only used while the user has never touched the setting.
+     * Once the field is saved, even as an empty string, that choice wins, so
+     * clearing it in Settings really does switch the app back to LAN only.
+     */
+    private fun loadRelayUrl(): String {
+        val stored = preferences.getString(Keys.relayUrl, null)
+        val resolved = RelayUrlPolicy.resolve(stored)
+        if (resolved != stored) {
+            preferences.edit().putString(Keys.relayUrl, resolved).apply()
+            val previous = stored?.trim()
+            if (previous != null && RelayUrlPolicy.isTemporaryTunnel(previous)) {
+                migratePeersToRelay(previous, resolved)
+            }
+        }
+        return resolved
+    }
+
+    /** Moves friends that still pointed at an old relay over to the current one. */
+    private fun migratePeersToRelay(previousUrl: String, newUrl: String) {
+        _peers.update { peers ->
+            peers.map { peer ->
+                if (peer.relayUrl.isNullOrBlank() || peer.relayUrl == previousUrl) {
+                    peer.copy(relayUrl = newUrl)
+                } else {
+                    peer
+                }
+            }
+        }
+        savePeers()
     }
 
     fun setRelayUrl(url: String): Boolean {

@@ -171,11 +171,25 @@ relay.example.com {
 }
 ```
 
-### Free permanent relay (recommended)
+### Free permanent relay (recommended, already set up)
 
-[`relay-worker/`](relay-worker/README.md) is the same protocol as a Cloudflare
-Worker. It runs on Cloudflare's free plan, so it costs nothing and does not
-expire, and it needs no server of your own:
+The app ships with a relay that runs on Cloudflare's free plan:
+
+```text
+wss://relay-address-kept-private
+```
+
+It costs nothing, it does not expire, and **it needs no setup** — the address is
+already filled in, it is included in every pairing code, and every install can
+reach friends over mobile data or a different Wi-Fi network straight away.
+
+The free plan allows 100,000 requests a day and 32 MiB WebSocket messages, which
+is far more than 50 people need. An idle phone costs nothing because the relay
+uses Cloudflare's hibernation API and leaves memory between messages.
+
+The source for that relay is [`relay-worker/`](relay-worker/README.md). It is the
+same protocol as the Java relay, so the app cannot tell the two apart, and you
+can deploy your own copy with:
 
 ```bash
 cd relay-worker
@@ -184,12 +198,8 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-That prints a permanent address such as
-`wss://flashlink-relay.<your-account-subdomain>.relay.example.com`. Enter it in
-**Settings → Internet relay** on every phone. The free plan allows 100,000
-requests a day and 32 MiB WebSocket messages, which is far more than 50 people
-need; an idle phone costs nothing because the relay hibernates between
-messages.
+To use a different relay, change **Settings → Internet relay**. Clearing that
+field switches the app back to the local network only.
 
 ## Permissions
 
@@ -234,7 +244,7 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 
 ## Current boundaries
 
-- Local Wi-Fi/Ethernet and the optional relay are both supported. The relay has to be deployed by the user; the app does not ship with a hosted server, but [`relay-worker/`](relay-worker/README.md) deploys a free permanent one to Cloudflare with one command.
+- Local Wi-Fi/Ethernet and the internet relay are both supported. The app ships with a free relay address, so nothing has to be hosted to talk over mobile data; [`relay-worker/`](relay-worker/README.md) holds its source and can be redeployed anywhere.
 - The relay still sees connection metadata (IP address, timing, and inbox identifiers), even though it cannot read message contents.
 - Pairing trusts the first code shared by a friend. There is no contact-key verification screen yet.
 - Background behavior is tuned for modern Android foreground-service rules and may still require the user to keep the app installed and notifications enabled.

@@ -174,7 +174,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Use the same relay address on both phones to send messages over mobile data or the internet. The relay can route encrypted messages but cannot read them.",
+                        text = "The relay lets two phones talk over mobile data or the internet when they are not on the same Wi-Fi. It routes encrypted messages but cannot read them. The address below is already set up and is shared in every pairing code, so nothing has to be configured.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -243,7 +243,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Save the relay first, then share or scan the same QR pairing method as before. New pairing codes include the relay address automatically.",
+                        text = "Clear the field and save to use the local network only. Change the address to use your own relay.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
