@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -20,7 +21,7 @@ import com.flashlink.app.ui.theme.FlashLinkTheme
 class MainActivity : ComponentActivity() {
     private var deepLinkCode by mutableStateOf<String?>(null)
     private var initialPeerId by mutableStateOf<String?>(null)
-    private var peerNavigationVersion by mutableStateOf(0)
+    private var peerNavigationVersion by mutableIntStateOf(0)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
