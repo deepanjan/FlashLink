@@ -19,20 +19,6 @@ class RelayEndpointTest {
     }
 
     @Test
-    fun convertsCommonUserInput() {
-        assertEquals("wss://relay.example.com", RelayEndpoint.fromUserInput("relay.example.com"))
-        assertEquals(
-            "wss://relay.example.com",
-            RelayEndpoint.fromUserInput("https://relay.example.com"),
-        )
-        assertEquals(
-            "ws://relay.example.com",
-            RelayEndpoint.fromUserInput("http://relay.example.com"),
-        )
-        assertNull(RelayEndpoint.fromUserInput("not a url"))
-    }
-
-    @Test
     fun relayInboxIsDeterministicAndDeviceSpecific() {
         val secret = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
         val first = CryptoBox.deriveRelayInbox("device-a", secret)

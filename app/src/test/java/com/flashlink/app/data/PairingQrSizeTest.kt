@@ -17,7 +17,7 @@ import org.junit.Test
  * deliberately left out of the code because the receiving phone derives it.
  */
 class PairingQrSizeTest {
-    private val relayUrl = "wss://sample-tunnel.trycloudflare.com"
+    private val relayUrl = "wss://relay.example.com"
 
     private fun modules(content: String): Int {
         val hints = mapOf(

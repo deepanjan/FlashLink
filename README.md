@@ -33,7 +33,7 @@ Both are signed with the same key, so the small build installs over an existing 
 - ZXing for QR generation
 - Coil for local image rendering
 - AndroidX Media3 (ExoPlayer) for voice-note playback in the app and the widget
-- OkHttp WebSockets for the optional internet relay
+- OkHttp WebSockets for the built-in internet relay
 - Raw TCP/UDP sockets with AES-256-GCM payload encryption
 
 ## Project layout
@@ -45,18 +45,11 @@ app/src/main/java/com/flashlink/app/
 ├── service/    Foreground connectivity service and message notifications
 ├── ui/         Compose screens, theme, QR and voice helpers
 └── widget/     Message list, widget composers, recording, and playback
-
-relay/
-├── src/main/java/com/flashlink/relay/   Dependency-free Java 17 WebSocket relay
-├── src/test/java/com/flashlink/relay/   Standalone relay integration test
-└── Dockerfile                           Container image for the relay
-
-relay-worker/
-├── src/index.ts                         Cloudflare Worker entry point
-├── src/relay.ts                         Relay logic in one Durable Object
-├── src/protocol.ts                      Binary wire protocol
-└── test/relay.test.mjs                  Protocol test suite
 ```
+
+The relay that carries messages between different networks is not part of this
+repository. It is kept in a private repository, so the address and the server
+source stay out of the hands of anyone who looks at the app.
 
 ## Build prerequisites
 
@@ -131,7 +124,7 @@ problem on a specific phone.
 
 ## First-time pairing
 
-1. Put both phones on the same Wi-Fi network, or configure an internet relay (see below).
+1. Put both phones on the same Wi-Fi network. Talking over mobile data or the internet works as well, with no extra setup.
 2. Open FlashLink on both phones and give each device a recognizable name.
 3. On device A, open **Pair friend** and share or scan device B's code (the direction can be reversed).
 4. On device B, scan device A's QR code, choose **Gallery** and scan a saved QR image, or paste the code.
@@ -146,67 +139,23 @@ Each pairing code contains a random 256-bit device secret. After the authenticat
 - A paired peer authenticates with the shared secret before exchanging messages.
 - If a phone's local IP changes, discovery updates the paired peer's current address.
 
-## Internet / mobile-data support (optional relay)
+## Internet / mobile-data support
 
-Cellular networks normally hide each phone behind carrier NAT, so two phones cannot open a direct TCP connection to each other. FlashLink therefore supports an optional WebSocket relay:
+Cellular networks normally hide each phone behind carrier NAT, so two phones cannot open a direct TCP connection to each other. FlashLink therefore includes a WebSocket relay:
 
 - The relay routes **already encrypted** bytes only. It never receives the device secret or the per-friend message key, and it keeps no message history. Each phone registers with a random relay token that is unrelated to its messaging keys.
-- Open **Settings → Internet relay** and enter the relay address on both phones, for example `wss://relay.example.com`. A plain host name such as `relay.example.com` is accepted and converted to `wss://`.
-- Save the relay **before** sharing the pairing code. The QR/manual pairing code then carries the relay address automatically, so the same pairing method works over mobile data.
-- If a phone that scans the code has no relay configured yet, it adopts the relay address from the code.
+- The relay is **built into the app**. There is nothing to configure, and the same pairing code works over mobile data as it does over Wi-Fi. The address is kept out of the interface and out of the pairing codes, so it is not handed to everyone a code is shared with.
 - Messages use the relay when no local socket is already established, and fall back to the local network otherwise.
+- The relay runs on Cloudflare's free plan. It costs nothing, it does not expire, and it needs no card. The free plan allows 100,000 requests a day and 32 MiB WebSocket messages, which is far more than 50 people need. An idle phone costs nothing because the relay hibernates between messages.
 
-A deployable relay is included in [`relay/`](relay/README.md). It is a dependency-free Java 17 WebSocket server with a `/health` endpoint, bounded in-memory offline queue, and a `Dockerfile`. A minimal deployment looks like this:
-
-```bash
-docker build -t flashlink-relay ./relay
-docker run -d --name flashlink-relay -p 8080:8080 flashlink-relay
-```
-
-Terminate TLS in front of it (for example with Caddy) and point both phones at `wss://your-relay-host`:
-
-```caddyfile
-relay.example.com {
-    reverse_proxy 127.0.0.1:8080
-}
-```
-
-### Free permanent relay (recommended, already set up)
-
-The app ships with a relay that runs on Cloudflare's free plan:
-
-```text
-wss://relay-address-kept-private
-```
-
-It costs nothing, it does not expire, and **it needs no setup** — the address is
-already filled in, it is included in every pairing code, and every install can
-reach friends over mobile data or a different Wi-Fi network straight away.
-
-The free plan allows 100,000 requests a day and 32 MiB WebSocket messages, which
-is far more than 50 people need. An idle phone costs nothing because the relay
-uses Cloudflare's hibernation API and leaves memory between messages.
-
-The source for that relay is [`relay-worker/`](relay-worker/README.md). It is the
-same protocol as the Java relay, so the app cannot tell the two apart, and you
-can deploy your own copy with:
-
-```bash
-cd relay-worker
-npm install
-npx wrangler login
-npx wrangler deploy
-```
-
-To use a different relay, change **Settings → Internet relay**. Clearing that
-field switches the app back to the local network only.
+The relay itself is not open source in this repository. It is kept private, together with its address, in a separate repository so that nobody can find the server and use it without permission.
 
 ## Permissions
 
 - **Camera:** scan a friend's pairing QR code.
 - **Microphone:** record voice messages.
 - **Notifications:** show incoming messages, delivery status, and the foreground connectivity notification.
-- **Internet/network state:** communicate with nearby devices and with the optional relay.
+- **Internet/network state:** communicate with nearby devices and with the internet relay.
 
 No contacts, location, phone identity, or cloud-storage permission is requested.
 
@@ -244,7 +193,7 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 
 ## Current boundaries
 
-- Local Wi-Fi/Ethernet and the internet relay are both supported. The app ships with a free relay address, so nothing has to be hosted to talk over mobile data; [`relay-worker/`](relay-worker/README.md) holds its source and can be redeployed anywhere.
+- Local Wi-Fi/Ethernet and the internet relay are both supported. The relay is included with the app, so nothing has to be hosted to talk over mobile data.
 - The relay still sees connection metadata (IP address, timing, and inbox identifiers), even though it cannot read message contents.
 - Pairing trusts the first code shared by a friend. There is no contact-key verification screen yet.
 - Background behavior is tuned for modern Android foreground-service rules and may still require the user to keep the app installed and notifications enabled.
@@ -256,21 +205,4 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 .\gradlew.bat testDebugUnitTest
 ```
 
-The local unit tests cover pairing-code round trips (including relay fields and legacy codes), malformed codes, authenticated encryption, relay endpoint validation, relay inbox derivation, seven-day retention behavior, the size of the generated pairing QR code, and the decoding of camera frames with the real row and pixel strides of a YUV image.
-
-The relay has its own standalone integration test:
-
-```powershell
-.\gradlew.bat relayTest
-```
-
-It starts the relay, checks `/health`, queues a route for an offline inbox, and verifies online and offline delivery.
-
-The Cloudflare Worker relay has a protocol test suite that speaks the same
-binary protocol against a local Worker:
-
-```bash
-cd relay-worker
-npm run dev    # in one terminal
-npm test       # in another
-```
+The local unit tests cover pairing-code round trips (including legacy codes and codes without a relay address), malformed codes, authenticated encryption, relay endpoint validation, relay inbox derivation, seven-day retention behavior, the size of the generated pairing QR code, and the decoding of camera frames with the real row and pixel strides of a YUV image.

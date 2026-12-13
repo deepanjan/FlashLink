@@ -263,7 +263,7 @@ fun PairScreen(
 
             item {
                 Text(
-                    text = "For local Wi-Fi, keep both phones on the same network. To use mobile data or the internet, configure the same internet relay in Settings before sharing these pairing codes.",
+                    text = "Keep both phones on the same Wi-Fi for the fastest connection. Mobile data and the internet work as well, with the same pairing codes.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

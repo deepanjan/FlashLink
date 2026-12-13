@@ -23,7 +23,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -44,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.RetentionPolicy
-import com.flashlink.app.network.RelayEndpoint
 import com.flashlink.app.service.MessageNotifications
 import com.flashlink.app.ui.FlashLinkIcons
 import kotlinx.coroutines.launch
@@ -60,10 +58,6 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val policy by repository.retentionPolicy.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
-    val relayUrl by repository.relayUrl.collectAsStateWithLifecycle()
-    val relayConnected by repository.relayConnected.collectAsStateWithLifecycle()
-    var relayInput by remember(relayUrl) { mutableStateOf(relayUrl) }
-    var relayError by remember { mutableStateOf<String?>(null) }
     var storageRevision by remember { mutableIntStateOf(0) }
     val storageBytes = remember(messages, policy, storageRevision) {
         repository.storageUsageBytes()
@@ -167,84 +161,15 @@ fun SettingsScreen(
                         Icon(FlashLinkIcons.Cloud, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Internet relay",
+                            text = "Sending over the internet",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "The relay lets two phones talk over mobile data or the internet when they are not on the same Wi-Fi. It routes encrypted messages but cannot read them. The address below is already set up and is shared in every pairing code, so nothing has to be configured.",
+                        text = "FlashLink can send to a friend over mobile data or the internet as well as over Wi-Fi, with nothing to set up. Messages stay end-to-end encrypted the whole way, and the middle server only forwards bytes it cannot read.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = relayInput,
-                        onValueChange = {
-                            relayInput = it
-                            relayError = null
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Relay address") },
-                        placeholder = { Text("wss://relay.example.com") },
-                        singleLine = true,
-                        isError = relayError != null,
-                        supportingText = relayError?.let { message ->
-                            { Text(message) }
-                        },
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            if (relayInput.isBlank()) {
-                                repository.setRelayUrl("")
-                                relayError = null
-                            } else {
-                                val normalized = RelayEndpoint.fromUserInput(relayInput)
-                                if (normalized == null) {
-                                    relayError = "Enter a valid WebSocket address"
-                                } else {
-                                    repository.setRelayUrl(normalized)
-                                    relayInput = normalized
-                                    relayError = null
-                                }
-                            }
-                        },
-                    ) {
-                        Text("Save relay")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (relayUrl.isNotBlank()) {
-                            Icon(
-                                FlashLinkIcons.CheckCircle,
-                                contentDescription = null,
-                                tint = if (relayConnected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (relayConnected) "Connected" else "Waiting for relay",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Text(
-                                text = "Local network only",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Clear the field and save to use the local network only. Change the address to use your own relay.",
-                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

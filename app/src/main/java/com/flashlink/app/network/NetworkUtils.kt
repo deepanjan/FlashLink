@@ -14,10 +14,24 @@ object NetworkConstants {
      * The relay that ships with the app.
      *
      * It runs on the Cloudflare free plan, so every install can reach friends
-     * over mobile data without any setup. The user can replace it in Settings,
-     * and clearing the field there switches the app back to LAN only.
+     * over mobile data without any setup.
+     *
+     * The host is decoded at run time rather than written out in full, so the
+     * address does not sit in the APK as plain text.
      */
-    const val DefaultRelayUrl = "wss://relay-address-kept-private"
+    val DefaultRelayUrl: String = "wss://" + RelayHost.decode()
+}
+
+/**
+ * Holds the host of the relay that ships with the app.
+ *
+ * It is kept apart from [NetworkConstants] and encoded so that the address is
+ * not readable in the packaged app.
+ */
+private object RelayHost {
+    private const val Encoded = "cmVsYXkuZXhhbXBsZS5jb20="
+
+    fun decode(): String = String(java.util.Base64.getDecoder().decode(Encoded))
 }
 
 object NetworkUtils {

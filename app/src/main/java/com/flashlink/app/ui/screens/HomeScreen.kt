@@ -61,8 +61,6 @@ fun HomeScreen(
     val peers by repository.peers.collectAsStateWithLifecycle()
     val nearby by repository.nearbyDevices.collectAsStateWithLifecycle()
     val connectedIds by repository.connectedPeerIds.collectAsStateWithLifecycle()
-    val relayUrl by repository.relayUrl.collectAsStateWithLifecycle()
-    val relayConnected by repository.relayConnected.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
     var showNameDialog by remember { mutableStateOf(false) }
     val nearbyOnly = remember(nearby, peers) {
@@ -141,17 +139,11 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
-                            if (relayUrl.isNotBlank()) {
-                                Text(
-                                    text = if (relayConnected) {
-                                        "Internet relay connected."
-                                    } else {
-                                        "Internet relay configured — connecting…"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
+                            Text(
+                                text = "Friends can also reach you over mobile data.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
                         }
                         IconButton(onClick = { showNameDialog = true }) {
                             Icon(FlashLinkIcons.Edit, contentDescription = "Rename this device")

@@ -70,7 +70,6 @@ fun ChatScreen(
     val allMessages by repository.messages.collectAsStateWithLifecycle()
     val peers by repository.peers.collectAsStateWithLifecycle()
     val connectedIds by repository.connectedPeerIds.collectAsStateWithLifecycle()
-    val relayUrl by repository.relayUrl.collectAsStateWithLifecycle()
     val identity by repository.identity.collectAsStateWithLifecycle()
     val peer = peers.firstOrNull { it.id == peerId }
     val messages = remember(allMessages, peerId) { allMessages.filter { it.peerId == peerId } }
@@ -89,11 +88,7 @@ fun ChatScreen(
                     Column {
                         Text(peer?.displayName ?: "Chat")
                         Text(
-                            text = when {
-                                connectedIds.contains(peerId) -> "Connected"
-                                relayUrl.isNotBlank() -> "Internet relay"
-                                else -> "Local network"
-                            },
+                            text = if (connectedIds.contains(peerId)) "Connected" else "Ready to send",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (connectedIds.contains(peerId)) {
                                 MaterialTheme.colorScheme.secondary

@@ -35,7 +35,6 @@ internal class RelayTransport(
         .pingInterval(Duration.ofSeconds(20))
         .build()
     private val connections = ConcurrentHashMap<String, RelayConnection>()
-    private val readyUrls = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var defaultUrl: String? = null
     @Volatile private var stopped = false
 
@@ -96,14 +95,7 @@ internal class RelayTransport(
         stopped = true
         connections.values.forEach { it.close() }
         connections.clear()
-        readyUrls.clear()
-        repository.setRelayConnected(false)
         scope.cancel()
-    }
-
-    private fun updateReady(url: String, ready: Boolean) {
-        if (ready) readyUrls += url else readyUrls -= url
-        repository.setRelayConnected(readyUrls.isNotEmpty())
     }
 
     private inner class RelayConnection(
@@ -175,7 +167,6 @@ internal class RelayTransport(
                 ServerReady -> {
                     connecting.set(false)
                     connected.set(true)
-                    updateReady(url, true)
                     flushPending(webSocket)
                 }
 
@@ -201,15 +192,12 @@ internal class RelayTransport(
             connected.set(false)
             pending.clear()
             pendingBytes.set(0)
-            updateReady(url, false)
         }
 
         private fun markDisconnected() {
             socket.set(null)
             connecting.set(false)
-            if (connected.compareAndSet(true, false)) {
-                updateReady(url, false)
-            }
+            connected.set(false)
             scheduleReconnect()
         }
 

@@ -64,10 +64,15 @@ class AppRepository(context: Context) {
     val retentionPolicy: StateFlow<RetentionPolicy> = _retentionPolicy.asStateFlow()
 
     private val _relayUrl = MutableStateFlow(loadRelayUrl())
-    val relayUrl: StateFlow<String> = _relayUrl.asStateFlow()
 
-    private val _relayConnected = MutableStateFlow(false)
-    val relayConnected: StateFlow<Boolean> = _relayConnected.asStateFlow()
+    /**
+     * The relay the app connects to.
+     *
+     * It is an internal detail: the address is never shown to the user and it
+     * is never carried by a pairing code, because every install already knows
+     * it.
+     */
+    internal val relayUrl: StateFlow<String> = _relayUrl.asStateFlow()
 
     private val outboundChannel = Channel<ChatMessage>(Channel.UNLIMITED)
     val outboundMessages = outboundChannel.receiveAsFlow()
@@ -164,10 +169,6 @@ class AppRepository(context: Context) {
     fun relayInbox(): String =
         CryptoBox.deriveRelayInbox(_identity.value.id, _identity.value.secret)
 
-    fun setRelayConnected(connected: Boolean) {
-        _relayConnected.value = connected
-    }
-
     fun cleanupExpiredMessages(): Int {
         if (_retentionPolicy.value != RetentionPolicy.AUTO_DELETE_7_DAYS) return 0
         val cutoff = System.currentTimeMillis() -
@@ -197,14 +198,16 @@ class AppRepository(context: Context) {
 
     fun createPairingInvite(): PairingInvite {
         val current = _identity.value
-        val configuredRelay = _relayUrl.value.takeIf { it.isNotBlank() }
         return PairingInvite(
             deviceId = current.id,
             deviceName = current.displayName,
             host = NetworkUtils.localIpv4Address() ?: "127.0.0.1",
             port = NetworkConstants.MessagePort,
             secret = current.secret,
-            relayUrl = configuredRelay,
+            // The relay address is left out on purpose. Every install already
+            // knows it, so putting it in the code would only expose it to
+            // everyone the code is shared with.
+            relayUrl = null,
             // The relay inbox is derived on the receiving phone from the device id
             // and the shared secret, so leaving it out keeps the QR code small.
             // Every extra character adds a module and makes the code harder to
@@ -217,6 +220,10 @@ class AppRepository(context: Context) {
         require(invite.deviceId != _identity.value.id) { "This is your own device code" }
         val identity = _identity.value
         val inviteRelayUrl = invite.relayUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        // A code from an older version carries its own relay address. A current
+        // code does not, so the friend is reached over the relay this phone
+        // already uses.
+        val peerRelayUrl = inviteRelayUrl ?: _relayUrl.value.takeIf { it.isNotBlank() }
         val peer = PeerProfile(
             id = invite.deviceId,
             displayName = invite.deviceName.ifBlank { "Friend" },
@@ -230,7 +237,7 @@ class AppRepository(context: Context) {
             ),
             bootstrapSecret = invite.secret,
             lastSeenAt = System.currentTimeMillis(),
-            relayUrl = inviteRelayUrl,
+            relayUrl = peerRelayUrl,
             relayInbox = invite.relayInbox,
         )
         if (_relayUrl.value.isBlank() && inviteRelayUrl != null) {

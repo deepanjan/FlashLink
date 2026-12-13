@@ -39,7 +39,7 @@ class RelayUrlPolicyTest {
     fun quickTunnelsAreRecognized() {
         assertTrue(RelayUrlPolicy.isTemporaryTunnel("wss://sample-tunnel.trycloudflare.com"))
         assertTrue(RelayUrlPolicy.isTemporaryTunnel("wss://ABC.TRYCLOUDFLARE.COM"))
-        assertFalse(RelayUrlPolicy.isTemporaryTunnel("wss://relay-address-kept-private"))
         assertFalse(RelayUrlPolicy.isTemporaryTunnel("wss://relay.example.com"))
+        assertFalse(RelayUrlPolicy.isTemporaryTunnel("wss://relay.example.org"))
     }
 }
