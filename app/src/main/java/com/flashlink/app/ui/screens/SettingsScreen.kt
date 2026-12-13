@@ -227,7 +227,7 @@ fun SettingsScreen(
                     HorizontalDivider()
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "FlashLink keeps chats and media on this device. A relay only forwards end-to-end encrypted bytes and does not keep a message history.",
+                        text = "FlashLink keeps chats and media on this device. The server that helps two phones connect only forwards end-to-end encrypted bytes and does not keep a message history.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
