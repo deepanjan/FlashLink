@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.Conversations
@@ -68,6 +69,8 @@ fun GroupCreateScreen(
     val maxFriends = Conversations.MaxGroupMembers - 1
 
     Scaffold(
+        // The artwork of the theme shows through the free space.
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(

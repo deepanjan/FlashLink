@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="paperA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFCF6"/>
+      <stop offset="55%" stop-color="#FFF6EA"/>
+      <stop offset="100%" stop-color="#F7EAD7"/>
+    </linearGradient>
+    <radialGradient id="sunA" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#F2A04B" stop-opacity="0.26"/>
+      <stop offset="60%" stop-color="#F2A04B" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#F2A04B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="roofA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7E5A3C" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#4A3A2C" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1080" height="1920" fill="url(#paperA)"/>
+
+  <!-- the low sun, high and to the right -->
+  <circle cx="815" cy="330" r="300" fill="url(#sunA)"/>
+  <circle cx="815" cy="330" r="118" fill="#E8892B" opacity="0.07"/>
+
+  <!-- wind strokes -->
+  <g fill="none" stroke="#2E4A73" stroke-opacity="0.13" stroke-linecap="round">
+    <path d="M-40,560 C160,500 300,640 470,596 C610,560 690,468 830,500" stroke-width="9"/>
+    <path d="M250,700 C400,664 470,742 600,722 C720,704 790,650 900,672" stroke-width="7"/>
+    <path d="M-30,980 C130,944 250,1030 380,1012" stroke-width="6"/>
+  </g>
+
+  <!-- scattered leaf emblems -->
+  <g fill="#3F7D20" opacity="0.10">
+    <path d="M182,300 C212,264 258,262 280,292 C252,326 212,328 182,300 Z"/>
+    <path d="M884,742 C908,714 944,712 960,736 C938,762 906,764 884,742 Z"/>
+    <path d="M120,846 C144,818 180,816 196,840 C174,866 142,868 120,846 Z"/>
+  </g>
+  <g fill="none" stroke="#2F5E19" stroke-opacity="0.13" stroke-width="5" stroke-linecap="round">
+    <path d="M196,300 C196,278 222,266 240,276 C258,286 254,310 236,316 C216,323 200,312 200,298"/>
+    <path d="M894,740 C894,724 912,716 924,723 C936,730 934,746 922,750 C908,754 898,747 898,740"/>
+    <path d="M130,844 C130,832 144,826 152,831 C160,836 158,848 150,851 C140,854 132,850 132,844"/>
+  </g>
+
+  <!-- the village along the bottom edge -->
+  <g fill="url(#roofA)">
+    <path d="M40,1760 L40,1698 L176,1604 L312,1698 L312,1760 Z"/>
+    <path d="M300,1810 L300,1750 L424,1666 L548,1750 L548,1810 Z"/>
+    <path d="M540,1752 L540,1688 L676,1590 L812,1688 L812,1752 Z"/>
+    <path d="M800,1824 L800,1766 L930,1678 L1060,1766 L1060,1824 Z"/>
+  </g>
+  <g fill="#6B4A30" opacity="0.10">
+    <path d="M40,1760 L312,1760 L312,1920 L40,1920 Z"/>
+    <path d="M300,1810 L548,1810 L548,1920 L300,1920 Z"/>
+    <path d="M540,1752 L812,1752 L812,1920 L540,1920 Z"/>
+    <path d="M800,1824 L1060,1824 L1060,1920 L800,1920 Z"/>
+  </g>
+  <g stroke="#4A3A2C" stroke-opacity="0.13" stroke-width="6" stroke-linecap="round">
+    <path d="M176,1604 L176,1576"/>
+    <path d="M424,1666 L424,1642"/>
+    <path d="M676,1590 L676,1560"/>
+    <path d="M930,1678 L930,1652"/>
+  </g>
+
+  <!-- a fence line -->
+  <g stroke="#5A4634" stroke-opacity="0.12" stroke-width="7" stroke-linecap="round">
+    <path d="M0,1852 L1080,1852"/>
+    <path d="M60,1852 L60,1788"/>
+    <path d="M190,1852 L190,1794"/>
+    <path d="M320,1852 L320,1800"/>
+    <path d="M450,1852 L450,1798"/>
+    <path d="M580,1852 L580,1802"/>
+    <path d="M710,1852 L710,1794"/>
+    <path d="M840,1852 L840,1800"/>
+    <path d="M970,1852 L970,1790"/>
+  </g>
+</svg>

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The artwork of the ninja theme.
+
+    It is a VectorDrawable rather than a picture, so it stays sharp on every
+    screen and costs almost nothing in memory.
+
+    Generated from tools/artwork/svg by tools/artwork/convert.mjs.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="360dp"
+    android:height="72dp"
+    android:viewportWidth="720"
+    android:viewportHeight="180">
+            <path
+                android:pathData="M486,42 a110,110 0 1,0 220,0 a110,110 0 1,0 -220,0 Z"
+                android:fillAlpha="1">
+                <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="596.0"
+                    android:centerY="42.0"
+                    android:gradientRadius="110.0">
+                    <item android:offset="0.000" android:color="#42F2A04B" />
+                    <item android:offset="0.600" android:color="#17F2A04B" />
+                    <item android:offset="1.000" android:color="#00F2A04B" />
+                </gradient>
+                </aapt:attr>
+            </path>
+            <path
+                android:pathData="M552,42 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0 Z"
+                android:fillColor="#12E8892B"
+            />
+            <path
+                android:pathData="M-20,74 C110,46 220,96 340,72 C450,50 540,88 740,52"
+                android:fillColor="#00000000"
+                android:strokeColor="#212E4A73"
+                android:strokeWidth="6"
+                android:strokeLineCap="round"
+            />
+            <path
+                android:pathData="M60,126 C190,104 280,142 400,124"
+                android:fillColor="#00000000"
+                android:strokeColor="#212E4A73"
+                android:strokeWidth="5"
+                android:strokeLineCap="round"
+            />
+            <path
+                android:pathData="M128,26 C148,4 178,4 192,22 C172,42 146,44 128,26 Z"
+                android:fillColor="#213F7D20"
+            />
+            <path
+                android:pathData="M420,120 C436,102 460,102 470,118 C454,134 432,134 420,120 Z"
+                android:fillColor="#213F7D20"
+            />
+            <path
+                android:pathData="M138,25 C138,13 153,7 163,13 C173,19 170,32 159,35 C147,39 137,33 139,25"
+                android:fillColor="#00000000"
+                android:strokeColor="#262F5E19"
+                android:strokeWidth="3.5"
+                android:strokeLineCap="round"
+            />
+            <path
+                android:pathData="M428,119 C428,110 439,106 446,110 C453,115 451,125 444,127 C435,129 428,125 429,119"
+                android:fillColor="#00000000"
+                android:strokeColor="#262F5E19"
+                android:strokeWidth="3.5"
+                android:strokeLineCap="round"
+            />
+</vector>

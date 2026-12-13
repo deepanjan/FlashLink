@@ -6,7 +6,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -68,6 +70,13 @@ private val LightColors = lightColorScheme(
     onSurface = NinjaPalette.InkBrown,
     surfaceVariant = NinjaPalette.ScrollEdge,
     onSurfaceVariant = Color(0xFF4E4639),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFFFFBF3),
+    surfaceContainer = Color(0xFFFDF3E6),
+    surfaceContainerHigh = Color(0xFFF9ECDC),
+    surfaceContainerHighest = Color(0xFFF3E4D1),
+    surfaceBright = Color(0xFFFFFBF3),
+    surfaceDim = Color(0xFFE3D6C4),
     outline = Color(0xFF7A6B57),
     outlineVariant = Color(0xFFD8C6AC),
     inverseSurface = Color(0xFF32302A),
@@ -99,6 +108,13 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFE8E2D7),
     surfaceVariant = NinjaPalette.NightEdge,
     onSurfaceVariant = Color(0xFFCCC4B4),
+    surfaceContainerLowest = Color(0xFF0A101C),
+    surfaceContainerLow = Color(0xFF141E31),
+    surfaceContainer = Color(0xFF18233A),
+    surfaceContainerHigh = Color(0xFF1E2B45),
+    surfaceContainerHighest = Color(0xFF263451),
+    surfaceBright = Color(0xFF2B3852),
+    surfaceDim = Color(0xFF0F1727),
     outline = Color(0xFF958D7E),
     outlineVariant = Color(0xFF4A4438),
     inverseSurface = Color(0xFFE8E2D7),
@@ -166,16 +182,26 @@ val NinjaBadge = TextStyle(
     fontSize = 11.sp,
 )
 
+/**
+ * Whether the dark scheme is in use.
+ *
+ * The artwork of the theme needs to know which palette is active, because the
+ * light and the dark backgrounds are different pictures.
+ */
+val LocalNinjaDark: ProvidableCompositionLocal<Boolean> = staticCompositionLocalOf { false }
+
 @Composable
 fun FlashLinkTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = NinjaTypography,
-        content = content,
-    )
+    androidx.compose.runtime.CompositionLocalProvider(LocalNinjaDark provides darkTheme) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            typography = NinjaTypography,
+            content = content,
+        )
+    }
 }
 
 /**

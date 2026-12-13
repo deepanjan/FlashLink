@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="nightC" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="55%" stop-color="#121C2E"/>
+      <stop offset="100%" stop-color="#1A2740"/>
+    </linearGradient>
+    <radialGradient id="moonC" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#AEC6EC" stop-opacity="0.20"/>
+      <stop offset="55%" stop-color="#AEC6EC" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#AEC6EC" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="emberC" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FF9A55" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FF9A55" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1080" height="1920" fill="url(#nightC)"/>
+
+  <!-- moon glow -->
+  <circle cx="830" cy="250" r="250" fill="url(#moonC)"/>
+  <circle cx="830" cy="250" r="74" fill="#CFE0FA" opacity="0.07"/>
+
+  <!-- faint vortex streaks -->
+  <g fill="none" stroke="#7FA0D8" stroke-opacity="0.10" stroke-linecap="round">
+    <path d="M-80,500 C200,430 400,520 610,470 C800,425 900,330 1120,390" stroke-width="11"/>
+    <path d="M180,760 C380,700 520,790 690,750 C850,712 940,630 1080,660" stroke-width="8"/>
+    <path d="M-60,1080 C160,1010 340,1090 500,1040" stroke-width="7"/>
+    <path d="M620,1320 C780,1260 900,1330 1010,1290" stroke-width="6"/>
+  </g>
+
+  <!-- embers -->
+  <g>
+    <circle cx="246" cy="640" r="26" fill="url(#emberC)" opacity="0.5"/>
+    <circle cx="246" cy="640" r="5" fill="#FFB68A" opacity="0.5"/>
+    <circle cx="352" cy="760" r="20" fill="url(#emberC)" opacity="0.4"/>
+    <circle cx="352" cy="760" r="4" fill="#FFB68A" opacity="0.42"/>
+    <circle cx="186" cy="852" r="22" fill="url(#emberC)" opacity="0.35"/>
+    <circle cx="186" cy="852" r="3.5" fill="#FFB68A" opacity="0.4"/>
+    <circle cx="900" cy="560" r="24" fill="url(#emberC)" opacity="0.42"/>
+    <circle cx="900" cy="560" r="4.5" fill="#FFB68A" opacity="0.45"/>
+    <circle cx="968" cy="690" r="16" fill="url(#emberC)" opacity="0.3"/>
+    <circle cx="520" cy="1480" r="20" fill="url(#emberC)" opacity="0.28"/>
+  </g>
+
+  <!-- the village roofline in the dark -->
+  <g fill="#070C16" opacity="0.55">
+    <path d="M-20,1800 L-20,1730 L120,1630 L260,1730 L260,1800 Z"/>
+    <path d="M270,1852 L270,1786 L410,1686 L550,1786 L550,1852 Z"/>
+    <path d="M560,1810 L560,1736 L700,1634 L840,1736 L840,1810 Z"/>
+    <path d="M850,1866 L850,1800 L990,1700 L1130,1800 L1130,1866 Z"/>
+  </g>
+  <g stroke="#0A1120" stroke-width="7" stroke-linecap="round" opacity="0.6">
+    <path d="M120,1630 L120,1596"/>
+    <path d="M410,1686 L410,1656"/>
+    <path d="M700,1634 L700,1600"/>
+    <path d="M990,1700 L990,1664"/>
+  </g>
+  <g fill="#FFB68A" opacity="0.16">
+    <rect x="74" y="1752" width="26" height="30" rx="4"/>
+    <rect x="340" y="1806" width="26" height="30" rx="4"/>
+    <rect x="640" y="1766" width="26" height="30" rx="4"/>
+    <rect x="930" y="1820" width="26" height="30" rx="4"/>
+  </g>
+</svg>

@@ -67,80 +67,84 @@ fun FlashLinkApp(
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = Routes.Home,
-    ) {
-        composable(Routes.Home) {
-            HomeScreen(
-                repository = repository,
-                onOpenConversation = { conversationId ->
-                    navController.navigate(Routes.chat(conversationId))
-                },
-                onPairDevice = { navController.navigate(Routes.Pair) },
-                onCreateGroup = { navController.navigate(Routes.NewGroup) },
-                onOpenSettings = { navController.navigate(Routes.Settings) },
-            )
-        }
+    // The artwork of the theme sits behind every screen, so the free space
+    // around the cards is filled with a drawing of the village.
+    NinjaBackdrop {
+        NavHost(
+            navController = navController,
+            startDestination = Routes.Home,
+        ) {
+            composable(Routes.Home) {
+                HomeScreen(
+                    repository = repository,
+                    onOpenConversation = { conversationId ->
+                        navController.navigate(Routes.chat(conversationId))
+                    },
+                    onPairDevice = { navController.navigate(Routes.Pair) },
+                    onCreateGroup = { navController.navigate(Routes.NewGroup) },
+                    onOpenSettings = { navController.navigate(Routes.Settings) },
+                )
+            }
 
-        composable(Routes.Settings) {
-            SettingsScreen(
-                repository = repository,
-                onBack = { navController.popBackStack() },
-            )
-        }
+            composable(Routes.Settings) {
+                SettingsScreen(
+                    repository = repository,
+                    onBack = { navController.popBackStack() },
+                )
+            }
 
-        composable(Routes.Pair) {
-            PairScreen(
-                repository = repository,
-                onBack = { navController.popBackStack() },
-                onScanQr = { navController.navigate(Routes.Scanner) },
-            )
-        }
+            composable(Routes.Pair) {
+                PairScreen(
+                    repository = repository,
+                    onBack = { navController.popBackStack() },
+                    onScanQr = { navController.navigate(Routes.Scanner) },
+                )
+            }
 
-        composable(Routes.NewGroup) {
-            GroupCreateScreen(
-                repository = repository,
-                onBack = { navController.popBackStack() },
-                onGroupCreated = { groupId ->
-                    navController.navigate(Routes.chat(groupId)) {
-                        popUpTo(Routes.NewGroup) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                },
-            )
-        }
+            composable(Routes.NewGroup) {
+                GroupCreateScreen(
+                    repository = repository,
+                    onBack = { navController.popBackStack() },
+                    onGroupCreated = { groupId ->
+                        navController.navigate(Routes.chat(groupId)) {
+                            popUpTo(Routes.NewGroup) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
 
-        composable(Routes.Scanner) {
-            QrScannerScreen(
-                onBack = { navController.popBackStack() },
-                onCodeScanned = { code ->
-                    runCatching {
-                        repository.addPeer(PairingCodec.decode(code))
-                    }.onSuccess {
-                        navController.popBackStack(Routes.Home, false)
-                    }.onFailure { error ->
-                        navController.popBackStack()
-                        Toast.makeText(
-                            context,
-                            error.message ?: "That QR code is not a FlashLink pairing code",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                },
-            )
-        }
+            composable(Routes.Scanner) {
+                QrScannerScreen(
+                    onBack = { navController.popBackStack() },
+                    onCodeScanned = { code ->
+                        runCatching {
+                            repository.addPeer(PairingCodec.decode(code))
+                        }.onSuccess {
+                            navController.popBackStack(Routes.Home, false)
+                        }.onFailure { error ->
+                            navController.popBackStack()
+                            Toast.makeText(
+                                context,
+                                error.message ?: "That QR code is not a FlashLink pairing code",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                )
+            }
 
-        composable(
-            route = Routes.Chat,
-            arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
-        ) { entry ->
-            val conversationId = entry.arguments?.getString("conversationId").orEmpty()
-            ChatScreen(
-                repository = repository,
-                conversationId = conversationId,
-                onBack = { navController.popBackStack() },
-            )
+            composable(
+                route = Routes.Chat,
+                arguments = listOf(navArgument("conversationId") { type = NavType.StringType }),
+            ) { entry ->
+                val conversationId = entry.arguments?.getString("conversationId").orEmpty()
+                ChatScreen(
+                    repository = repository,
+                    conversationId = conversationId,
+                    onBack = { navController.popBackStack() },
+                )
+            }
         }
     }
 }

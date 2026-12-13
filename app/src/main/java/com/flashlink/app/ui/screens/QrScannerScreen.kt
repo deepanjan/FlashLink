@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.flashlink.app.ui.FlashLinkIcons
@@ -124,6 +125,8 @@ fun QrScannerScreen(
     }
 
     Scaffold(
+        // The artwork of the theme shows through around the camera preview.
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("Scan pairing QR") },

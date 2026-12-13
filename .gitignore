@@ -11,3 +11,4 @@
 local.properties
 .kotlin/
 /.wrangler/
+node_modules/

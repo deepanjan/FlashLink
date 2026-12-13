@@ -22,6 +22,7 @@ Both are signed with the same key, so the small build installs over an existing 
 - Use a home-screen widget that shows the most recent sender-labelled messages, including photo thumbnails and voice-note playback.
 - Send text, record voice notes, or select a photo from the home-screen widget without navigating into the main app.
 - A ninja-inspired look, with a scroll-paper light theme and a night-sky dark theme that the app and the widget both follow.
+- Artwork of the village behind the screens, so the free space around the cards is part of the theme.
 - A visible recording light in the app and in the widget, with a hard two-minute limit on every voice note.
 - Choose seven-day automatic deletion or keep-until-manual storage, and manually wipe all text and media.
 - Rename this device and see nearby paired/unpaired devices.
@@ -168,6 +169,26 @@ app even when the phone itself is in the other mode. The widget is drawn by the
 launcher, which does not always follow the phone's night mode, so the widget provider
 picks its own background, text and accent colours rather than relying on the phone's
 resource qualifiers.
+
+### The artwork behind the screens
+
+The theme is a place, not only a set of colours. The free space around the cards is
+filled with a drawing of the village:
+
+- **In the light scheme**, a sheet of scroll paper with the rooftops of the village
+  along the bottom edge, a low sun, drifting wind strokes and a few leaf emblems.
+- **In the dark scheme**, the same village at night: a deep sky, a faint moon, orange
+  embers, wind streaks and the roofs with their windows lit.
+- **In the widget**, a narrow strip of the same drawing runs along the bottom of the
+  panel.
+
+The drawing is a **VectorDrawable** rather than a picture, so it stays sharp on every
+screen and costs almost nothing in memory. The artwork was authored as SVG, which uses
+the same path syntax as an Android VectorDrawable, and was converted with a small
+script (`tools/`) that bakes the transparency into the colours.
+
+The app's own icon is untouched by any of this: it is still the original lightning
+bolt. Changing a theme changes the artwork and the colours, never the logo.
 
 ## How the local network works
 

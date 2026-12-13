@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="180" viewBox="0 0 720 180">
+  <defs>
+    <radialGradient id="sunP" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#F2A04B" stop-opacity="0.26"/>
+      <stop offset="60%" stop-color="#F2A04B" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#F2A04B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <circle cx="596" cy="42" r="110" fill="url(#sunP)"/>
+  <circle cx="596" cy="42" r="44" fill="#E8892B" opacity="0.07"/>
+
+  <g fill="none" stroke="#2E4A73" stroke-opacity="0.13" stroke-linecap="round">
+    <path d="M-20,74 C110,46 220,96 340,72 C450,50 540,88 740,52" stroke-width="6"/>
+    <path d="M60,126 C190,104 280,142 400,124" stroke-width="5"/>
+  </g>
+
+  <g fill="#3F7D20" opacity="0.13">
+    <path d="M128,26 C148,4 178,4 192,22 C172,42 146,44 128,26 Z"/>
+    <path d="M420,120 C436,102 460,102 470,118 C454,134 432,134 420,120 Z"/>
+  </g>
+  <g fill="none" stroke="#2F5E19" stroke-opacity="0.15" stroke-width="3.5" stroke-linecap="round">
+    <path d="M138,25 C138,13 153,7 163,13 C173,19 170,32 159,35 C147,39 137,33 139,25"/>
+    <path d="M428,119 C428,110 439,106 446,110 C453,115 451,125 444,127 C435,129 428,125 429,119"/>
+  </g>
+</svg>

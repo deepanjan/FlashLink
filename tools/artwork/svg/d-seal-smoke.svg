@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="sealD" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#151B27"/>
+      <stop offset="100%" stop-color="#0F151F"/>
+    </linearGradient>
+    <radialGradient id="glowD" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FF9A55" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FF9A55" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1080" height="1920" fill="url(#sealD)"/>
+
+  <!-- a faint warm glow behind the middle -->
+  <circle cx="540" cy="900" r="520" fill="url(#glowD)"/>
+
+  <!-- concentric seal stamps -->
+  <g fill="none" stroke="#8FA6C8" stroke-opacity="0.075" stroke-width="5">
+    <circle cx="180" cy="250" r="76"/>
+    <circle cx="180" cy="250" r="54"/>
+    <circle cx="180" cy="250" r="30"/>
+    <circle cx="900" cy="420" r="88"/>
+    <circle cx="900" cy="420" r="62"/>
+    <circle cx="900" cy="420" r="34"/>
+    <circle cx="300" cy="1520" r="72"/>
+    <circle cx="300" cy="1520" r="48"/>
+    <circle cx="820" cy="1600" r="82"/>
+    <circle cx="820" cy="1600" r="56"/>
+    <circle cx="540" cy="1180" r="64"/>
+    <circle cx="540" cy="1180" r="42"/>
+  </g>
+
+  <!-- geometric seal squares -->
+  <g fill="none" stroke="#8FA6C8" stroke-opacity="0.065" stroke-width="5">
+    <rect x="470" y="140" width="140" height="140" rx="12"/>
+    <rect x="492" y="162" width="96" height="96" rx="8"/>
+    <rect x="60" y="760" width="132" height="132" rx="12"/>
+    <rect x="82" y="782" width="88" height="88" rx="8"/>
+    <rect x="890" y="880" width="132" height="132" rx="12"/>
+    <rect x="912" y="902" width="88" height="88" rx="8"/>
+    <rect x="440" y="1680" width="140" height="140" rx="12"/>
+    <rect x="462" y="1702" width="96" height="96" rx="8"/>
+  </g>
+
+  <!-- leaf emblems -->
+  <g fill="#8FB86A" opacity="0.075">
+    <path d="M640,560 C672,520 722,518 748,552 C716,590 672,592 640,560 Z"/>
+    <path d="M210,1080 C238,1046 280,1044 300,1072 C274,1104 238,1106 210,1080 Z"/>
+    <path d="M760,1320 C792,1280 842,1278 868,1312 C836,1350 792,1352 760,1320 Z"/>
+  </g>
+  <g fill="none" stroke="#A8D68F" stroke-opacity="0.10" stroke-width="5" stroke-linecap="round">
+    <path d="M656,558 C656,534 684,522 702,532 C722,543 717,568 698,575 C677,582 660,571 660,557"/>
+    <path d="M222,1078 C222,1060 242,1051 256,1058 C269,1065 266,1083 253,1088 C238,1093 226,1087 226,1080"/>
+  </g>
+
+  <!-- rising smoke curls -->
+  <g fill="none" stroke="#8FA6C8" stroke-opacity="0.08" stroke-linecap="round">
+    <path d="M330,1920 C300,1780 400,1720 370,1580 C340,1440 430,1380 400,1240" stroke-width="9"/>
+    <path d="M700,1920 C730,1800 650,1740 690,1620 C726,1510 650,1450 680,1330" stroke-width="8"/>
+    <path d="M120,1920 C96,1830 170,1790 145,1710" stroke-width="7"/>
+  </g>
+</svg>

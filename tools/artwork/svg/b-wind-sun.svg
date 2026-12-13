@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="paperB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FDF6E8"/>
+      <stop offset="60%" stop-color="#FAF0DE"/>
+      <stop offset="100%" stop-color="#F4E5CC"/>
+    </linearGradient>
+    <radialGradient id="sunB" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#E8761C" stop-opacity="0.30"/>
+      <stop offset="55%" stop-color="#E8761C" stop-opacity="0.11"/>
+      <stop offset="100%" stop-color="#E8761C" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1080" height="1920" fill="url(#paperB)"/>
+
+  <!-- the big low sun -->
+  <circle cx="700" cy="1330" r="420" fill="url(#sunB)"/>
+  <circle cx="700" cy="1330" r="196" fill="#E8761C" opacity="0.08"/>
+  <circle cx="700" cy="1330" r="196" fill="none" stroke="#C85F14" stroke-opacity="0.07" stroke-width="7"/>
+
+  <!-- spiral wind -->
+  <g fill="none" stroke="#2E4A73" stroke-opacity="0.14" stroke-linecap="round">
+    <path d="M120,430 C300,330 470,350 540,470 C610,590 500,660 400,610 C310,565 330,450 430,440 C530,430 570,530 510,570 C450,610 380,560 410,500" stroke-width="10"/>
+    <path d="M640,240 C780,170 920,220 960,330 C1000,440 900,510 810,470 C730,434 748,340 830,334 C910,328 940,410 890,442" stroke-width="8"/>
+    <path d="M-60,900 C140,830 330,880 430,1010" stroke-width="7"/>
+    <path d="M120,1180 C300,1110 480,1160 590,1290" stroke-width="6"/>
+  </g>
+
+  <!-- drifting embers -->
+  <g fill="#E8761C">
+    <circle cx="268" cy="700" r="9" opacity="0.16"/>
+    <circle cx="322" cy="796" r="6" opacity="0.12"/>
+    <circle cx="214" cy="880" r="7" opacity="0.13"/>
+    <circle cx="880" cy="620" r="8" opacity="0.14"/>
+    <circle cx="936" cy="740" r="5" opacity="0.11"/>
+    <circle cx="500" cy="1520" r="7" opacity="0.10"/>
+  </g>
+
+  <!-- a few leaves carried on the wind -->
+  <g fill="#3F7D20" opacity="0.09">
+    <path d="M420,1020 C452,982 500,980 524,1012 C494,1048 452,1050 420,1020 Z"/>
+    <path d="M760,1080 C786,1050 824,1048 842,1074 C818,1102 784,1104 760,1080 Z"/>
+  </g>
+
+  <!-- a long low ridge of rooftops, barely there -->
+  <g fill="#7A5A3E" opacity="0.07">
+    <path d="M-20,1830 L-20,1774 L110,1690 L240,1774 L240,1830 Z"/>
+    <path d="M250,1866 L250,1812 L380,1732 L510,1812 L510,1866 Z"/>
+    <path d="M520,1840 L520,1782 L650,1700 L780,1782 L780,1840 Z"/>
+    <path d="M790,1878 L790,1826 L920,1748 L1050,1826 L1050,1878 Z"/>
+  </g>
+</svg>
