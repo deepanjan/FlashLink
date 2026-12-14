@@ -14,7 +14,15 @@ class RelayUrlPolicyTest {
 
     @Test
     fun theShippedRelayIsAValidWebSocketAddress() {
-        assertTrue(NetworkConstants.DefaultRelayUrl.startsWith("wss://"))
+        val shipped = NetworkConstants.DefaultRelayUrl
+        // A build made from the public source carries no relay and stays on
+        // the local network. A build of the author carries one, and it has to
+        // be a secure WebSocket address.
+        if (shipped.isBlank()) {
+            assertEquals("", shipped)
+        } else {
+            assertTrue(shipped.startsWith("wss://"))
+        }
     }
 
     @Test
