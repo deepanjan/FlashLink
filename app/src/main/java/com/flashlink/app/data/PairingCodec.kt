@@ -12,7 +12,11 @@ object PairingCodec {
 
     private val json = Json {
         ignoreUnknownKeys = true
-        encodeDefaults = true
+        // Empty fields are left out of the code. A code that carries only what
+        // is really needed is shorter, and a shorter code means a QR with fewer
+        // squares, which the other phone's camera reads more easily. Codes from
+        // older versions, which spell out every field, still read fine.
+        encodeDefaults = false
     }
 
     fun encode(invite: PairingInvite): String {

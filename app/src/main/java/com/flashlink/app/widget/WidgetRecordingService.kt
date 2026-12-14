@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.flashlink.app.FlashLinkApplication
+import com.flashlink.app.MainActivity
 import com.flashlink.app.R
 import com.flashlink.app.network.NetworkConstants
 import com.flashlink.app.service.FlashLinkService
@@ -88,6 +89,12 @@ class WidgetRecordingService : Service() {
     private fun startRecording(targetPeerId: String) {
         if (WidgetRecordingState.isActive(this)) return
         if (targetPeerId.isBlank() || !repository.isConversation(targetPeerId)) {
+            // There is nobody to send the note to. Saying so is better than
+            // the button doing nothing at all.
+            showNotice(
+                title = "No friend to send to",
+                text = "Pair a friend first, then record a voice note from the widget.",
+            )
             stopSelf()
             return
         }
@@ -152,11 +159,36 @@ class WidgetRecordingService : Service() {
     }
 
     private fun showPermissionNotification() {
+        showNotice(
+            title = "Microphone permission needed",
+            text = "Tap Allow so the widget can record a voice note.",
+        )
+    }
+
+    /**
+     * Shows a short notice with a button that opens the app.
+     *
+     * The widget has no screen of its own, so a problem is told to the user
+     * through a notice that leads straight to the place where it can be
+     * fixed.
+     */
+    private fun showNotice(title: String, text: String) {
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            NoticeRequestCode,
+            Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(MainActivity.EXTRA_REQUEST_MIC_PERMISSION, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val notification = NotificationCompat.Builder(this, NotificationChannels.WidgetRecordingChannelId)
             .setSmallIcon(R.drawable.ic_flashlink_logo)
-            .setContentTitle("Microphone permission needed")
-            .setContentText("Open FlashLink once to allow voice notes from the widget.")
+            .setContentTitle(title)
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(pendingIntent)
+            .addAction(R.drawable.ic_flashlink_logo, "Open", pendingIntent)
             .setAutoCancel(true)
             .build()
         getSystemService(android.app.NotificationManager::class.java)
@@ -200,6 +232,7 @@ class WidgetRecordingService : Service() {
         const val ExtraPeerId = "peer_id"
         private const val NotificationId = 81
         private const val PermissionNotificationId = 82
+        private const val NoticeRequestCode = 84
     }
 }
 

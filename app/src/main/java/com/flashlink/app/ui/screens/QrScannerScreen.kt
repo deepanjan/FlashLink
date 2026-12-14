@@ -180,7 +180,9 @@ fun QrScannerScreen(
                 QrCameraPreview(
                     scanHandled = scanHandled,
                     galleryActive = galleryActive,
-                    onCodeScanned = currentOnCodeScanned,
+                    // The camera works on its own thread, but the screen may
+                    // only be changed on the main one.
+                    onCodeScanned = { code -> scope.launch { currentOnCodeScanned(code) } },
                     onCameraError = { cameraError = it },
                 )
             } else {

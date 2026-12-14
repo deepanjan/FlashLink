@@ -348,7 +348,9 @@ class AppRepository(context: Context) {
     }
 
     fun addPeer(invite: PairingInvite): PeerProfile {
-        require(invite.deviceId != _identity.value.id) { "This is your own device code" }
+        require(invite.deviceId != _identity.value.id) {
+            "That is this phone's own code. Ask your friend for their code."
+        }
         val identity = _identity.value
         val inviteRelayUrl = invite.relayUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
         // A code from an older version carries its own relay address. A current
@@ -583,6 +585,19 @@ class AppRepository(context: Context) {
         writeSecret(Keys.peers, json.encodeToString(_peers.value))
     }
 
+    /**
+     * Remembers that the app has asked the user for the microphone.
+     *
+     * The flag is encrypted like everything else, so the preferences file of
+     * the app holds nothing that can be read.
+     */
+    fun setMicrophoneAsked(asked: Boolean) {
+        writeSecret(Keys.microphoneAsked, asked.toString())
+    }
+
+    /** True once the app has asked the user for the microphone. */
+    fun microphoneAsked(): Boolean = readSecret(Keys.microphoneAsked) == "true"
+
     private fun saveGroups() {
         writeSecret(Keys.groups, json.encodeToString(_groups.value))
     }
@@ -671,5 +686,6 @@ class AppRepository(context: Context) {
         const val relayToken = "relay_token"
         const val themeMode = "theme_mode"
         const val screenshotBlocking = "screenshot_blocking"
+        const val microphoneAsked = "microphone_asked"
     }
 }

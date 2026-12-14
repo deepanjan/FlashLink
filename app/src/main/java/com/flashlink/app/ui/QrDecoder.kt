@@ -13,9 +13,11 @@ import com.google.zxing.DecodeHintType
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.Result
+import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.io.InputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Lightweight QR decoding built on ZXing.
@@ -33,14 +35,32 @@ object QrDecoder {
     private const val MaxGalleryDimension = 1_600
     private const val TAG = "FlashLinkQr"
 
+    /** How often the frame is read on its own, without the rest of the picture. */
+    private const val CropAttemptEvery = 4
+
+    /** How often the frame is read with one global contrast. */
+    private const val ContrastAttemptEvery = 4
+
+    /** How often a quiet "nothing found" line is written to the log. */
+    private const val QuietLogEvery = 60
+
+    /** How much of the frame is kept when the middle is read on its own. */
+    private const val CropShare = 0.7f
+
     /** Luminance scratch buffer for the camera path, reused per analyzer thread. */
     private val cameraLuminance = ThreadLocal<ByteArray>()
+
+    /** Scratch buffer for the turned camera frame, reused per analyzer thread. */
+    private val cameraRotated = ThreadLocal<ByteArray>()
 
     /** Luminance scratch buffer for the gallery path, reused per worker thread. */
     private val galleryLuminance = ThreadLocal<ByteArray>()
 
     /** ZXing reader, reused per thread so no decoder state is allocated per frame. */
     private val readers = ThreadLocal<MultiFormatReader>()
+
+    /** Counts the frames that came in, so the slower attempts run now and then. */
+    private val frameCounter = AtomicInteger(0)
 
     /** Decodes a QR code from a CameraX frame. Returns null when no code is found. */
     fun decode(image: ImageProxy): String? {
@@ -53,23 +73,89 @@ object QrDecoder {
         logLayout(image, plane, width, height, rotation)
 
         val luminance = luminanceFromPlane(plane, width, height) ?: return null
+        val frame = frameCounter.incrementAndGet()
 
         // The frame arrives in the sensor's own orientation, so a code shown
         // upright on the other phone's screen reaches us turned on its side.
-        // Both readings are tried, because a square code can also happen to
-        // arrive the right way up.
-        val decoded = decodeLuminance(luminance, width, height)
-            ?: rotateLuminance(luminance, width, height, rotation)?.let { rotated ->
-                decodeLuminance(rotated.first, rotated.second, rotated.third)
+        // The turned picture is read first, because that is the way the code
+        // really arrives.
+        var decoded: String? = null
+        var attempt = "the frame turned by $rotation degrees"
+
+        val turned = rotateLuminance(luminance, width, height, rotation)
+        if (turned != null) {
+            decoded = decodeLuminance(turned.first, turned.second, turned.third)
+        }
+
+        if (decoded == null) {
+            // A code can also happen to arrive the right way up, so the frame
+            // is read as it came too.
+            attempt = "the whole frame"
+            decoded = decodeLuminance(luminance, width, height)
+        }
+
+        if (decoded == null && frame % CropAttemptEvery == 0) {
+            // The other phone's screen sits in the middle of the picture, and
+            // the code covers only a part of it. Reading that part on its own
+            // gives the finder patterns a clean background.
+            val crop = centreCrop(width, height)
+            decoded = decodeLuminance(
+                luminance = luminance,
+                width = width,
+                height = height,
+                cropLeft = crop.left,
+                cropTop = crop.top,
+                cropWidth = crop.width,
+                cropHeight = crop.height,
+            )
+            attempt = "the middle of the frame"
+        }
+
+        if (decoded == null && frame % ContrastAttemptEvery == 0) {
+            // A screen that is lit from one side is hard for the local
+            // binarizer, because it looks at small blocks of the picture. The
+            // global one reads the whole picture at once and often succeeds
+            // where the local one gives up.
+            decoded = decodeLuminance(
+                luminance = luminance,
+                width = width,
+                height = height,
+                binarizer = Binarizer.Global,
+            )
+            attempt = "the whole frame with one global contrast"
+        }
+
+        if (BuildConfig.DEBUG) {
+            if (decoded != null) {
+                Log.i(TAG, "decoded a code from the camera ($attempt)")
+            } else if (frame % QuietLogEvery == 0) {
+                Log.i(TAG, "no code in this frame after $frame frames ($attempt)")
             }
-        if (decoded != null && BuildConfig.DEBUG) {
-            Log.i(TAG, "decoded a code from the camera")
         }
         return decoded
     }
 
+    /** The middle of the frame, where the other phone's screen sits. */
+    private fun centreCrop(width: Int, height: Int): Crop {
+        val cropWidth = (width * CropShare).toInt().coerceIn(1, width)
+        val cropHeight = (height * CropShare).toInt().coerceIn(1, height)
+        return Crop(
+            left = (width - cropWidth) / 2,
+            top = (height - cropHeight) / 2,
+            width = cropWidth,
+            height = cropHeight,
+        )
+    }
+
+    /** A square part of the frame that is read on its own. */
+    private data class Crop(val left: Int, val top: Int, val width: Int, val height: Int)
+
     /**
      * Turns a luminance buffer by a quarter turn.
+     *
+     * The buffer that comes back belongs to the thread and is used again on
+     * the next frame, so the camera does not fill the memory with a new
+     * picture every time.
      *
      * @return the rotated buffer with its new width and height, or null when
      *   the angle is not a right angle.
@@ -84,7 +170,14 @@ object QrDecoder {
         if (angle == 0) return null
         if (angle != 90 && angle != 180 && angle != 270) return null
 
-        val rotated = ByteArray(width * height)
+        val required = width * height
+        val cached = cameraRotated.get()
+        val rotated = if (cached != null && cached.size == required) {
+            cached
+        } else {
+            ByteArray(required).also { cameraRotated.set(it) }
+        }
+
         when (angle) {
             90 -> {
                 // A quarter turn to the right: the new width is the old height.
@@ -155,7 +248,9 @@ object QrDecoder {
         buffer.rewind()
         val required = width * height
         val cached = cameraLuminance.get()
-        val luminance = if (cached != null && cached.size >= required) {
+        // The buffer is only kept when it fits the frame exactly, so the
+        // result always holds one byte per pixel and nothing else.
+        val luminance = if (cached != null && cached.size == required) {
             cached
         } else {
             ByteArray(required).also { cameraLuminance.set(it) }
@@ -195,7 +290,7 @@ object QrDecoder {
 
         val luminance = galleryLuminance.get()
         val required = width * height
-        val target = if (luminance != null && luminance.size >= required) {
+        val target = if (luminance != null && luminance.size == required) {
             luminance
         } else {
             ByteArray(required).also { galleryLuminance.set(it) }
@@ -215,25 +310,65 @@ object QrDecoder {
                 target[offset++] = ((red * 299 + green * 587 + blue * 114) / 1000).toByte()
             }
         }
-        return decodeLuminance(target, width, height)
+        return decodeLuminance(target, width, height).also { decoded ->
+            if (BuildConfig.DEBUG) {
+                Log.i(
+                    TAG,
+                    if (decoded != null) {
+                        "decoded a code from an image"
+                    } else {
+                        "no code in that image"
+                    },
+                )
+            }
+        }
     }
 
-    internal fun decodeLuminance(luminance: ByteArray, width: Int, height: Int): String? = runCatching {
+    /**
+     * Reads a QR code out of a picture of bytes.
+     *
+     * The picture can be read as a whole or as a part of it, and it can be
+     * read with the local binarizer or with the global one. A code on a lit
+     * phone screen is read most reliably when more than one of these is tried.
+     */
+    internal fun decodeLuminance(
+        luminance: ByteArray,
+        width: Int,
+        height: Int,
+        cropLeft: Int = 0,
+        cropTop: Int = 0,
+        cropWidth: Int = width,
+        cropHeight: Int = height,
+        binarizer: Binarizer = Binarizer.Hybrid,
+    ): String? = runCatching {
+        require(cropLeft >= 0 && cropTop >= 0) { "The crop starts outside the picture" }
+        require(cropLeft + cropWidth <= width && cropTop + cropHeight <= height) {
+            "The crop reaches past the picture"
+        }
         val source = PlanarYUVLuminanceSource(
             luminance,
             width,
             height,
-            0,
-            0,
-            width,
-            height,
+            cropLeft,
+            cropTop,
+            cropWidth,
+            cropHeight,
             false,
         )
         val reader = readers.get() ?: newReader().also { readers.set(it) }
         reader.reset()
-        val result: Result = reader.decodeWithState(BinaryBitmap(HybridBinarizer(source)))
+        val bitmap = BinaryBitmap(
+            when (binarizer) {
+                Binarizer.Hybrid -> HybridBinarizer(source)
+                Binarizer.Global -> GlobalHistogramBinarizer(source)
+            },
+        )
+        val result: Result = reader.decodeWithState(bitmap)
         result.text?.takeIf { it.isNotBlank() }
     }.getOrNull()
+
+    /** The two ways of turning a picture of grey values into black and white. */
+    internal enum class Binarizer { Hybrid, Global }
 
     private fun newReader(): MultiFormatReader = MultiFormatReader().apply {
         setHints(
