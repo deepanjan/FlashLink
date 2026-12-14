@@ -7,48 +7,39 @@
     android:orientation="vertical"
     android:padding="8dp">
 
-    <!-- Black web header bar -->
-    <FrameLayout
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="150dp"
-        android:foreground="@drawable/art_widget_bar">
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="16dp">
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_flashlink_logo" />
 
-            <ImageView
-                android:id="@+id/widget_logo"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:contentDescription="@string/app_name"
-                android:src="@drawable/ic_flashlink_logo" />
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/widget_title"
+            android:textColor="#E85D04"
+            android:textSize="15sp"
+            android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/widget_title"
-                android:textColor="#FFFFFFFF"
-                android:textSize="18sp"
-                android:textStyle="bold|italic" />
-
-            <TextView
-                android:id="@+id/widget_status"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/widget_ready"
-                android:textColor="#FFFFFFFF"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </FrameLayout>
+        <TextView
+            android:id="@+id/widget_status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/widget_ready"
+            android:textColor="#2E4A73"
+            android:textSize="11sp" />
+    </LinearLayout>
 
     <!-- The red light that shows a voice note is being recorded. -->
     <LinearLayout
@@ -112,11 +103,10 @@
             android:gravity="center"
             android:padding="8dp"
             android:text="@string/widget_no_messages"
-            android:textColor="#9E9E9E"
+            android:textColor="#5A5040"
             android:textSize="12sp" />
     </FrameLayout>
 
-    <!-- Parallelogram buttons -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -127,46 +117,46 @@
         <TextView
             android:id="@+id/widget_type"
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginEnd="4dp"
+            android:layout_height="36dp"
+            android:layout_marginEnd="3dp"
             android:layout_weight="1"
             android:background="@drawable/widget_button_background_light"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
             android:text="@string/widget_type"
-            android:textColor="#FFFFFFFF"
-            android:textSize="13sp"
+            android:textColor="#E85D04"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_voice"
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginHorizontal="4dp"
+            android:layout_height="36dp"
+            android:layout_marginHorizontal="3dp"
             android:layout_weight="1"
             android:background="@drawable/widget_button_background_light"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
             android:text="@string/widget_voice"
-            android:textColor="#FFFFFFFF"
-            android:textSize="13sp"
+            android:textColor="#E85D04"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_photo"
             android:layout_width="0dp"
-            android:layout_height="44dp"
-            android:layout_marginStart="4dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="3dp"
             android:layout_weight="1"
             android:background="@drawable/widget_button_background_light"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
             android:text="@string/widget_photo"
-            android:textColor="#FFFFFFFF"
-            android:textSize="13sp"
+            android:textColor="#E85D04"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 

@@ -32,12 +32,12 @@ private class FlashLinkViewsFactory(
 
     private companion object {
         const val TAG = "FlashLinkWidget"
-        const val LightText = 0xFF0D0D0D.toInt()
-        const val LightSecondary = 0xFF9E9E9E.toInt()
-        const val LightAccent = 0xFF0D0D0D.toInt()
-        const val DarkText = 0xFFC6D2EC.toInt()
-        const val DarkSecondary = 0xFF6B7A9A.toInt()
-        const val DarkAccent = 0xFFC6D2EC.toInt()
+        const val LightText = 0xFF1B1A17.toInt()
+        const val LightSecondary = 0xFF5A5040.toInt()
+        const val LightAccent = 0xFFE85D04.toInt()
+        const val DarkText = 0xFFE8E2D7.toInt()
+        const val DarkSecondary = 0xFF9FAEC4.toInt()
+        const val DarkAccent = 0xFFFF9A55.toInt()
     }
 
     private val thumbnailCache = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
@@ -85,24 +85,12 @@ private class FlashLinkViewsFactory(
         } else {
             R.drawable.widget_button_background_light
         }
-        val audioChipBackground = if (dark) {
-            R.drawable.widget_audio_chip_dark
-        } else {
-            R.drawable.widget_audio_chip_light
-        }
-        val messagePanel = if (dark) {
-            R.drawable.widget_message_panel_dark
-        } else {
-            R.drawable.widget_message_panel_light
-        }
-
-        views.setInt(R.id.widget_message_row, "setBackgroundResource", messagePanel)
         views.setTextColor(R.id.widget_message_sender, accent)
         views.setTextColor(R.id.widget_message_time, secondaryText)
         views.setTextColor(R.id.widget_message_text, bodyText)
         views.setTextColor(R.id.widget_message_audio_play, accent)
         views.setTextColor(R.id.widget_message_audio_duration, accent)
-        views.setInt(R.id.widget_message_audio, "setBackgroundResource", audioChipBackground)
+        views.setInt(R.id.widget_message_audio, "setBackgroundResource", buttonBackground)
         views.setTextViewText(R.id.widget_message_sender, senderName)
         views.setTextViewText(
             R.id.widget_message_time,
@@ -139,6 +127,12 @@ private class FlashLinkViewsFactory(
                 )
                 val mediaPath = message.mediaPath
                 if (mediaPath != null) {
+                    // Rows served by a RemoteViewsFactory cannot carry a
+                    // PendingIntent of their own: RemoteViews drops
+                    // `setOnClickPendingIntent` for every collection item. The
+                    // tap therefore travels through the pending intent template
+                    // of the list, and the row only fills in the data of the
+                    // voice note that should play.
                     val fillInIntent = Intent().apply {
                         putExtra(WidgetPlaybackService.ExtraPath, mediaPath)
                     }
@@ -164,6 +158,12 @@ private class FlashLinkViewsFactory(
     override fun getItemId(position: Int): Long =
         messages.getOrNull(position)?.id?.hashCode()?.toLong() ?: position.toLong()
 
+    /**
+     * Stable ids make the launcher cache a row's RemoteViews under the message
+     * id. That cache keeps the click intent of the first render, so a newly
+     * installed build would keep firing the old action. Without stable ids the
+     * launcher always asks the factory for the current row.
+     */
     override fun hasStableIds(): Boolean = false
 
     override fun onDestroy() {
@@ -171,6 +171,9 @@ private class FlashLinkViewsFactory(
     }
 
     private fun refresh() {
+        // Newest first: the widget only has room for a handful of rows, so the
+        // latest message has to sit at the top instead of relying on a scroll
+        // position that a data refresh would reset.
         messages = repository.messages.value
             .sortedByDescending { it.createdAt }
             .take(100)

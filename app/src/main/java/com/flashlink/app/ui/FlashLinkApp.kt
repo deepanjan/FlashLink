@@ -67,8 +67,9 @@ fun FlashLinkApp(
         }
     }
 
-    // The artwork of the Black Spider theme sits behind every screen.
-    SpiderBackdrop {
+    // The artwork of the theme sits behind every screen, so the free space
+    // around the cards is filled with a drawing of the village.
+    NinjaBackdrop {
         NavHost(
             navController = navController,
             startDestination = Routes.Home,

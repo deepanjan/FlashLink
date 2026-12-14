@@ -64,7 +64,7 @@ import com.flashlink.app.network.NetworkConstants
 import com.flashlink.app.ui.FlashLinkIcons
 import com.flashlink.app.ui.RecordingIndicator
 import com.flashlink.app.ui.VoiceRecorder
-import com.flashlink.app.ui.theme.SpiderPalette
+import com.flashlink.app.ui.theme.NinjaPalette
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -360,7 +360,7 @@ private fun ChatComposer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SpiderPalette.RecordingRed.copy(alpha = 0.12f))
+                    .background(NinjaPalette.RecordingRed.copy(alpha = 0.12f))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

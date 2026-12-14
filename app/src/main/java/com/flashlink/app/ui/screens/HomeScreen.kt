@@ -3,7 +3,6 @@ package com.flashlink.app.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,14 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.Conversations
@@ -55,12 +51,9 @@ import com.flashlink.app.data.GroupProfile
 import com.flashlink.app.data.MessageKind
 import com.flashlink.app.data.PairingCodec
 import com.flashlink.app.ui.FlashLinkIcons
-import com.flashlink.app.ui.SpiderBadgeChip
-import com.flashlink.app.ui.SpiderScrollCard
-import com.flashlink.app.ui.SpiderSectionHeader
-import com.flashlink.app.ui.SpiderBackdrop
-import com.flashlink.app.ui.theme.SpiderPalette
-import com.flashlink.app.R
+import com.flashlink.app.ui.NinjaBadgeChip
+import com.flashlink.app.ui.NinjaScrollCard
+import com.flashlink.app.ui.NinjaSectionHeader
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -89,258 +82,209 @@ fun HomeScreen(
     }
 
     Scaffold(
+        // The artwork of the theme shows through the free space.
         containerColor = Color.Transparent,
         topBar = {
-            // Black web header bar
-            val headerPainter = painterResource(R.drawable.art_web_bar)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(186.dp),
-            ) {
-                Image(
-                    painter = headerPainter,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 48.dp, start = 16.dp, end = 16.dp, bottom = 12.dp),
-                ) {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    actionIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                title = {
+                    Column {
+                        Text("FlashLink", fontWeight = FontWeight.Black)
+                        Text(
+                            text = "Shinobi messaging on your network",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(FlashLinkIcons.Settings, contentDescription = "FlashLink settings")
+                    }
+                    IconButton(onClick = onPairDevice) {
+                        Icon(FlashLinkIcons.QrCode2, contentDescription = "Pair a device")
+                    }
+                },
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onPairDevice,
+                icon = { Icon(FlashLinkIcons.Add, contentDescription = null) },
+                text = { Text("Pair friend") },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                NinjaScrollCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            // Small spider icon
-                            Image(
-                                painter = painterResource(R.drawable.ic_spider),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White),
+                        Icon(
+                            FlashLinkIcons.Bolt,
+                            contentDescription = null,
+                            modifier = Modifier.size(36.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = identity.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Black,
                             )
-                            Column {
-                                Text(
-                                    text = "FlashLink",
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 24.sp,
-                                    fontStyle = FontStyle.Italic,
-                                    letterSpacing = 0.8.sp,
-                                    color = Color.White,
-                                )
-                                Text(
-                                    text = "Messaging across your network",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                )
-                            }
+                            Text(
+                                text = "Your device is discoverable by name on this Wi-Fi.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "Friends can also reach you over mobile data.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            IconButton(onClick = onOpenSettings) {
-                                Icon(
-                                    FlashLinkIcons.Settings,
-                                    contentDescription = "FlashLink settings",
-                                    tint = Color.White,
-                                )
-                            }
-                            IconButton(onClick = onPairDevice) {
-                                Icon(
-                                    FlashLinkIcons.QrCode2,
-                                    contentDescription = "Pair a device",
-                                    tint = Color.White,
-                                )
-                            }
+                        IconButton(onClick = { showNameDialog = true }) {
+                            Icon(FlashLinkIcons.Edit, contentDescription = "Rename this device")
                         }
                     }
                 }
             }
-        },
-        floatingActionButton = {
-            // Simple FAB for now
-            ExtendedFloatingActionButton(
-                onClick = onPairDevice,
-                icon = { Icon(FlashLinkIcons.Add, contentDescription = null) },
-                text = { Text("+ Pair friend") },
-            )
-        },
-    ) { padding ->
-        SpiderBackdrop {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    SpiderScrollCard {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                FlashLinkIcons.Bolt,
-                                contentDescription = null,
-                                modifier = Modifier.size(36.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = identity.displayName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Black,
-                                )
-                                Text(
-                                    text = "Your device is discoverable by name on this Wi-Fi.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = "Friends can also reach you over mobile data.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(onClick = { showNameDialog = true }) {
-                                Icon(FlashLinkIcons.Edit, contentDescription = "Rename this device")
-                            }
-                        }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val invite = repository.createPairingInvite()
+                            val code = PairingCodec.encode(invite)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("FlashLink pairing code", code))
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(FlashLinkIcons.Link, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Pair code")
+                    }
+                    OutlinedButton(
+                        onClick = onCreateGroup,
+                        modifier = Modifier.weight(1f),
+                        enabled = peers.size >= 1,
+                    ) {
+                        Icon(FlashLinkIcons.Group, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("New group")
                     }
                 }
+            }
 
+            if (groups.isNotEmpty()) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                val invite = repository.createPairingInvite()
-                                val code = PairingCodec.encode(invite)
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("FlashLink pairing code", code))
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(FlashLinkIcons.Link, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Pair code")
-                        }
-                        OutlinedButton(
-                            onClick = onCreateGroup,
-                            modifier = Modifier.weight(1f),
-                            enabled = peers.size >= 1,
-                        ) {
-                            Icon(FlashLinkIcons.Group, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text("New group")
-                        }
-                    }
-                }
-
-                if (groups.isNotEmpty()) {
-                    item {
-                        SpiderSectionHeader(
-                            text = "TEAMS",
-                            trailing = "${groups.size} group${if (groups.size == 1) "" else "s"}",
-                        )
-                    }
-                    items(groups, key = { it.id }) { group ->
-                        val conversationId = Conversations.groupConversationId(group.id)
-                        val lastMessage = lastMessages[conversationId]
-                        GroupCard(
-                            group = group,
-                            summary = lastMessage?.let(::messageSummary),
-                            onClick = { onOpenConversation(conversationId) },
-                        )
-                    }
-                }
-
-                item {
-                    SpiderSectionHeader(
-                        text = "FRIENDS",
-                        trailing = "${peers.size} paired",
+                    NinjaSectionHeader(
+                        text = "Teams",
+                        trailing = "${groups.size} group${if (groups.size == 1) "" else "s"}",
                     )
                 }
+                items(groups, key = { it.id }) { group ->
+                    val conversationId = Conversations.groupConversationId(group.id)
+                    val lastMessage = lastMessages[conversationId]
+                    GroupCard(
+                        group = group,
+                        summary = lastMessage?.let(::messageSummary),
+                        onClick = { onOpenConversation(conversationId) },
+                    )
+                }
+            }
 
-                if (peers.isEmpty()) {
-                    item {
-                        EmptyFriendsCard(onPairDevice)
-                    }
-                } else {
-                    items(peers, key = { it.id }) { peer ->
-                        val lastMessage = lastMessages[peer.id]
-                        PeerCard(
-                            name = peer.displayName,
-                            connected = connectedIds.contains(peer.id),
-                            summary = lastMessage?.let(::messageSummary),
-                            onClick = { onOpenConversation(peer.id) },
+            item {
+                NinjaSectionHeader(
+                    text = "Friends",
+                    trailing = "${peers.size} paired",
+                )
+            }
+
+            if (peers.isEmpty()) {
+                item {
+                    EmptyFriendsCard(onPairDevice)
+                }
+            } else {
+                items(peers, key = { it.id }) { peer ->
+                    val lastMessage = lastMessages[peer.id]
+                    PeerCard(
+                        name = peer.displayName,
+                        connected = connectedIds.contains(peer.id),
+                        summary = lastMessage?.let(::messageSummary),
+                        onClick = { onOpenConversation(peer.id) },
+                    )
+                }
+            }
+
+            if (nearbyOnly.isNotEmpty()) {
+                item {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            FlashLinkIcons.Wifi,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Nearby on this network",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-
-                if (nearbyOnly.isNotEmpty()) {
-                    item {
-                        androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                FlashLinkIcons.Wifi,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                            )
-                            Spacer(Modifier.width(8.dp))
+                items(nearbyOnly, key = { it.id }) { device ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(FlashLinkIcons.Person, contentDescription = null)
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(device.displayName, fontWeight = FontWeight.Medium)
                             Text(
-                                text = "Nearby on this network",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
-                    items(nearbyOnly, key = { it.id }) { device ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(FlashLinkIcons.Person, contentDescription = null)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(device.displayName, fontWeight = FontWeight.Medium)
-                                Text(
-                                    text = "Ask for a pairing code to connect",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    SpiderScrollCard(accent = MaterialTheme.colorScheme.secondary) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Flash from your home screen",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "Add the FlashLink widget to open a fast text, voice, or photo sheet without opening the app.",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Ask for a pairing code to connect",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+                }
+            }
+
+            item {
+                NinjaScrollCard(accent = MaterialTheme.colorScheme.secondary) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Flash from your home screen",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Add the FlashLink widget to open a fast text, voice, or photo sheet without opening the app.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -454,7 +398,7 @@ private fun GroupCard(
                     maxLines = 1,
                 )
             }
-            SpiderBadgeChip(
+            NinjaBadgeChip(
                 text = "${group.members.size}/${Conversations.MaxGroupMembers}",
                 container = MaterialTheme.colorScheme.secondary,
                 content = MaterialTheme.colorScheme.onSecondary,

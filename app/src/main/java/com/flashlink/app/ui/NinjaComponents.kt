@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,37 +26,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.flashlink.app.ui.theme.SpiderBadge
-import com.flashlink.app.ui.theme.SpiderComicLabel
-import com.flashlink.app.ui.theme.SpiderPalette
-import com.flashlink.app.R
+import com.flashlink.app.ui.theme.NinjaBadge
+import com.flashlink.app.ui.theme.NinjaPalette
+import java.util.Locale
 
 /**
- * A white card with a thick black hand-drawn border.
+ * A card with an orange stripe along the top, the way a village notice is
+ * pinned to a wall.
  */
 @Composable
-fun SpiderScrollCard(
+fun NinjaScrollCard(
     modifier: Modifier = Modifier,
     accent: Color = MaterialTheme.colorScheme.primary,
     content: @Composable () -> Unit,
 ) {
-    val dark = com.flashlink.app.ui.theme.LocalSpiderDark.current
-    val borderColor = if (dark) SpiderPalette.InkPale else SpiderPalette.InkBlack
-
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(
-            containerColor = if (dark) SpiderPalette.NightSurface else SpiderPalette.PaperWhite,
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
         ),
         shape = RoundedCornerShape(18.dp),
     ) {
@@ -73,53 +66,48 @@ fun SpiderScrollCard(
     }
 }
 
-/** A section heading with comic lettering: white/black, thick black underline. */
+/** A section heading with a short orange rule underneath. */
 @Composable
-fun SpiderSectionHeader(
+fun NinjaSectionHeader(
     text: String,
     modifier: Modifier = Modifier,
     trailing: String? = null,
 ) {
-    val dark = com.flashlink.app.ui.theme.LocalSpiderDark.current
-    val labelColor = if (dark) SpiderPalette.InkPale else SpiderPalette.InkBlack
-    val underlineColor = if (dark) SpiderPalette.InkPale else SpiderPalette.InkBlack
-    val trailingColor = MaterialTheme.colorScheme.onSurfaceVariant
-
     Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = text.uppercase(java.util.Locale.getDefault()),
-                style = SpiderComicLabel,
+                text = text.uppercase(Locale.getDefault()),
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 1.4.sp,
-                color = labelColor,
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f),
             )
             trailing?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.labelSmall,
-                    color = trailingColor,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Box(
             modifier = Modifier
-                .width(60.dp)
-                .height(4.dp)
+                .width(44.dp)
+                .height(3.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(underlineColor),
+                .background(MaterialTheme.colorScheme.primary),
         )
     }
 }
 
-/** A small pill that carries a count. */
+/** A small pill that carries a count, like a mission tag on a headband. */
 @Composable
-fun SpiderBadgeChip(
+fun NinjaBadgeChip(
     text: String,
     modifier: Modifier = Modifier,
     container: Color = MaterialTheme.colorScheme.primary,
@@ -131,12 +119,15 @@ fun SpiderBadgeChip(
             .background(container)
             .padding(horizontal = 10.dp, vertical = 3.dp),
     ) {
-        Text(text = text, style = SpiderBadge, color = content)
+        Text(text = text, style = NinjaBadge, color = content)
     }
 }
 
 /**
  * The red light that shows a voice note is being recorded.
+ *
+ * The dot pulses and the bars move, so it is obvious at a glance that the
+ * microphone is live. The timer shows how much of the two minutes is left.
  */
 @Composable
 fun RecordingIndicator(
@@ -160,7 +151,7 @@ fun RecordingIndicator(
     val indicatorColor = if (nearlyDone) {
         MaterialTheme.colorScheme.error
     } else {
-        SpiderPalette.RecordingRed
+        NinjaPalette.RecordingRed
     }
 
     Row(
@@ -177,7 +168,7 @@ fun RecordingIndicator(
         Column {
             Text(
                 text = "RECORDING",
-                style = SpiderBadge,
+                style = NinjaBadge,
                 color = indicatorColor,
             )
             Text(
@@ -230,33 +221,5 @@ private fun RowScope.RecordingWaveform(
 /** Turns a number of milliseconds into `m:ss`. */
 fun formatClock(milliseconds: Long): String {
     val totalSeconds = milliseconds.coerceAtLeast(0L) / 1_000
-    return String.format(java.util.Locale.getDefault(), "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+    return String.format(Locale.getDefault(), "%d:%02d", totalSeconds / 60, totalSeconds % 60)
 }
-
-/** @deprecated */
-@Deprecated("Use SpiderScrollCard instead")
-@Composable
-fun NinjaScrollCard(
-    modifier: Modifier = Modifier,
-    accent: Color = MaterialTheme.colorScheme.primary,
-    content: @Composable () -> Unit,
-) = SpiderScrollCard(modifier, accent, content)
-
-/** @deprecated */
-@Deprecated("Use SpiderSectionHeader instead")
-@Composable
-fun NinjaSectionHeader(
-    text: String,
-    modifier: Modifier = Modifier,
-    trailing: String? = null,
-) = SpiderSectionHeader(text, modifier, trailing)
-
-/** @deprecated */
-@Deprecated("Use SpiderBadgeChip instead")
-@Composable
-fun NinjaBadgeChip(
-    text: String,
-    modifier: Modifier = Modifier,
-    container: Color = MaterialTheme.colorScheme.primary,
-    content: Color = MaterialTheme.colorScheme.onPrimary,
-) = SpiderBadgeChip(text, modifier, container, content)
