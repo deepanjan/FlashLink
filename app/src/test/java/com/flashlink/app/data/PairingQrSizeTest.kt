@@ -36,8 +36,8 @@ class PairingQrSizeTest {
         return PairingInvite(
             version = 1,
             deviceId = "a0df9c7b-2c43-425f-8189-23c27ad8083a",
-            deviceName = "Godlike",
-            host = "192.168.29.155",
+            deviceName = "Rival",
+            host = "192.168.1.10",
             port = 8765,
             secret = secret,
             relayUrl = relay,

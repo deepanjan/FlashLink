@@ -1,0 +1,86 @@
+FlashLink Non-Commercial Source License
+Version 1.0, 14 December 2026
+
+Copyright (c) 2026 The FlashLink authors.
+
+This licence covers the source code, the artwork, the themes and the written
+material of this repository, together with the FlashLink application built
+from it (the "Work"). The name "FlashLink" and the logo of the app are
+trademarks of the authors and are not licensed by this document.
+
+By using the Work in any way, you agree to the terms below.
+
+1. WHAT YOU MAY DO
+
+   a) Read, study and explain the Work.
+   b) Run the Work for yourself and for your own friends, on your own
+      devices, without asking anybody for money.
+   c) Make changes for your own private or non-commercial use, and keep those
+      changes to yourself.
+   d) Report problems, propose improvements, and send pull requests. When
+      you send a contribution, you agree that it is published under this
+      licence as well (see section 6).
+
+2. WHAT YOU MAY NOT DO
+
+   a) You may not use the Work, or any part of it, for commercial purposes.
+      That includes selling it, charging for it, putting it behind a paywall,
+      advertising against it, collecting money from it in any way, or using it
+      as the engine of a product, service, or business of your own.
+   b) You may not publish a modified or unchanged copy of the Work. There is
+      no permission to redistribute the app, a fork of it, or a build of it,
+      with or without changes, and with or without your name on it.
+   c) You may not remove or hide the notices about the author, the licence,
+      or the third-party work in the copies you keep.
+   d) You may not use the name "FlashLink", the logo, or the names of the
+      characters and places of the theme to name or advertise your own
+      product, and you may not suggest that the authors endorse it.
+   e) You may not take the ideas, the design, the architecture or the look of
+      the Work and use them to build a product of your own that people pay
+      for. The permission in section 1 covers private study and enjoyment,
+      not a business.
+   f) You may not use the Work to build anything that is unlawful, that
+      stalks, harasses, or that breaks the privacy of other people.
+
+3. THE RELAY
+
+   The server that carries messages between different networks is not part of
+   the Work and is not open source. Nothing in this licence grants access to
+   it, and the Work is built so that a build without the author's relay
+   configuration talks over the local network only. You may not use the
+   author's relay, or ask others to use it, without permission.
+
+4. NO WARRANTY
+
+   The Work is provided as it is, without any warranty of any kind. It is
+   not audited software. Do not rely on it for anything that would hurt
+   people if it failed.
+
+5. END OF PERMISSION
+
+   The permissions above end automatically if you break any of them. They end
+   for good, and the Work falls back to the ordinary copyright rules, if you
+   use the Work commercially, redistribute it, or claim the authors' name
+   for your own work.
+
+6. CONTRIBUTIONS
+
+   If you send a change to the Work, you agree that the authors may publish
+   it under this licence, and you keep your copyright in it. You confirm that
+   the change is yours to give away, and that it does not bring in code or
+   art from somewhere else that forbids this.
+
+7. THE THIRD-PARTY PARTS
+
+   The Work uses open-source libraries that keep their own licences. Those
+   licences are listed in THIRD_PARTY_LICENSES.md and NOTICE. Those parts
+   stay under their own terms, and nothing in this document changes them.
+
+8. THE THEME
+
+   The theme is fan art made for this project. It is not connected to, and
+   not endorsed by, the owners of the characters and places it refers to.
+   Those names belong to their owners. The artwork in this repository is
+   covered by this licence; the names it uses are not.
+
+For anything that this licence does not cover, write to the author.

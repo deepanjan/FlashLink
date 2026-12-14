@@ -14,15 +14,25 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.flashlink.app.BuildConfig
+import com.flashlink.app.FlashLinkApplication
 import com.flashlink.app.R
+import com.flashlink.app.data.AppRepository
 import com.flashlink.app.service.NotificationChannels
 import java.io.File
 
 class WidgetPlaybackService : Service() {
     private var player: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
+
+    /** The repository, which opens the sealed media files. */
+    private val repository: AppRepository?
+        get() = (application as? FlashLinkApplication)?.repository
 
     override fun onCreate() {
         super.onCreate()
@@ -50,13 +60,17 @@ class WidgetPlaybackService : Service() {
         super.onDestroy()
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     private fun startPlayback(path: String) {
         if (!startAsForeground()) {
             stopSelf()
             return
         }
-        val file = File(path)
-        if (!file.exists() || !file.isFile || file.length() == 0L) {
+        // The note is sealed on the disk, so it is opened before the player
+        // reads it.
+        val bytes = repository?.mediaStorage?.readBytes(path)
+            ?: runCatching { File(path).readBytes() }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
             stopPlayback()
             return
         }
@@ -94,7 +108,11 @@ class WidgetPlaybackService : Service() {
         mediaPlayer.addListener(listener)
 
         runCatching {
-            mediaPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            mediaPlayer.setMediaSource(
+                ProgressiveMediaSource.Factory(
+                    DataSource.Factory { ByteArrayDataSource(bytes) },
+                ).createMediaSource(MediaItem.fromUri("mem://voice-note")),
+            )
             mediaPlayer.prepare()
             mediaPlayer.playWhenReady = true
         }.onFailure {

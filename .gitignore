@@ -12,3 +12,9 @@ local.properties
 .kotlin/
 /.wrangler/
 node_modules/
+
+# Private build material that must never enter the repository.
+*.jks
+*.keystore
+keystore.properties
+signing.properties

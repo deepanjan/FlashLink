@@ -8,7 +8,7 @@ import org.junit.Test
 class GroupCodecTest {
     private val members = listOf(
         GroupMember("device-one", "Shade"),
-        GroupMember("device-two", "Naruto"),
+        GroupMember("device-two", "Hokage"),
     )
 
     @Test
@@ -47,7 +47,7 @@ class GroupCodecTest {
         requireNotNull(decoded)
         assertEquals(GroupCodec.FlagInvite, decoded.flag)
         assertEquals(2, decoded.members.size)
-        assertEquals("Naruto", decoded.members[1].displayName)
+        assertEquals("Hokage", decoded.members[1].displayName)
         assertEquals(0, decoded.content.size)
     }
 

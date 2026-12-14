@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,10 +44,15 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import coil.compose.AsyncImage
 import com.flashlink.app.data.ChatMessage
 import com.flashlink.app.data.DeliveryState
+import com.flashlink.app.data.MediaStorage
 import com.flashlink.app.data.MessageKind
 import com.flashlink.app.ui.FlashLinkIcons
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +60,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
@@ -62,6 +70,7 @@ fun MessageBubble(
     outgoing: Boolean,
     modifier: Modifier = Modifier,
     senderName: String? = null,
+    media: MediaStorage? = null,
 ) {
     val alignment = if (outgoing) Alignment.End else Alignment.Start
     val bubbleColor = if (outgoing) {
@@ -109,9 +118,9 @@ fun MessageBubble(
                         style = MaterialTheme.typography.bodyLarge,
                     )
 
-                    MessageKind.IMAGE -> ImageMessage(message)
+                    MessageKind.IMAGE -> ImageMessage(message, media)
 
-                    MessageKind.AUDIO -> AudioMessage(message)
+                    MessageKind.AUDIO -> AudioMessage(message, media)
                 }
             }
 
@@ -137,20 +146,32 @@ fun MessageBubble(
 }
 
 @Composable
-private fun ImageMessage(message: ChatMessage) {
+private fun ImageMessage(message: ChatMessage, media: MediaStorage?) {
     val path = message.mediaPath ?: return
     var showFullScreen by remember { mutableStateOf(false) }
+    // The photo is sealed on the disk, so it is opened before it is shown.
+    val bytes = rememberMediaBytes(path, media)
+    val model = bytes?.let { ByteBuffer.wrap(it) }
 
-    AsyncImage(
-        model = File(path),
-        contentDescription = "Photo message",
-        modifier = Modifier
-            .width(240.dp)
-            .heightIn()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable { showFullScreen = true },
-        contentScale = ContentScale.Crop,
-    )
+    if (model == null) {
+        Box(
+            modifier = Modifier
+                .width(240.dp)
+                .height(180.dp)
+                .clip(RoundedCornerShape(16.dp)),
+        )
+    } else {
+        AsyncImage(
+            model = model,
+            contentDescription = "Photo message",
+            modifier = Modifier
+                .width(240.dp)
+                .heightIn()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { showFullScreen = true },
+            contentScale = ContentScale.Crop,
+        )
+    }
 
     if (showFullScreen) {
         Dialog(
@@ -164,19 +185,45 @@ private fun ImageMessage(message: ChatMessage) {
                     .clickable { showFullScreen = false },
                 contentAlignment = Alignment.Center,
             ) {
-                AsyncImage(
-                    model = File(path),
-                    contentDescription = "Photo message",
-                    modifier = Modifier.fillMaxWidth(),
-                    contentScale = ContentScale.Fit,
-                )
+                if (model != null) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = "Photo message",
+                        modifier = Modifier.fillMaxWidth(),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * Reads a sealed media file into memory.
+ *
+ * The file is opened once for the path it belongs to, so scrolling a chat
+ * does not read the same photo again and again.
+ */
 @Composable
-private fun AudioMessage(message: ChatMessage) {
+private fun rememberMediaBytes(path: String, media: MediaStorage?): ByteArray? {
+    var bytes by remember(path, media) { mutableStateOf<ByteArray?>(null) }
+    LaunchedEffect(path, media) {
+        bytes = withContext(Dispatchers.IO) {
+            readMediaBytes(path, media)
+        }
+    }
+    return bytes
+}
+
+/** Opens a media file, whether it is sealed or not. */
+private fun readMediaBytes(path: String, media: MediaStorage?): ByteArray? {
+    if (media != null) return media.readBytes(path)
+    return runCatching { File(path).readBytes() }.getOrNull()
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun AudioMessage(message: ChatMessage, media: MediaStorage?) {
     val path = message.mediaPath.orEmpty()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -244,17 +291,18 @@ private fun AudioMessage(message: ChatMessage) {
                             errorMessage = null
                             isPreparing = true
                             playbackJob = scope.launch {
-                                val file = File(path)
-                                val fileError = withContext(Dispatchers.IO) {
-                                    when {
-                                        !file.exists() -> "Voice message file is missing."
-                                        !file.isFile -> "Voice message path is not a file."
-                                        file.length() == 0L -> "Voice message file is empty."
-                                        else -> null
-                                    }
+                                // The note is sealed on the disk, so it is
+                                // opened before the player reads it.
+                                val bytes = withContext(Dispatchers.IO) {
+                                    readMediaBytes(path, media)
                                 }
-                                if (fileError != null) {
-                                    errorMessage = fileError
+                                if (bytes == null) {
+                                    errorMessage = "Voice message file is missing."
+                                    isPreparing = false
+                                    return@launch
+                                }
+                                if (bytes.isEmpty()) {
+                                    errorMessage = "Voice message file is empty."
                                     isPreparing = false
                                     return@launch
                                 }
@@ -329,7 +377,11 @@ private fun AudioMessage(message: ChatMessage) {
                                 listenerHolder.set(listener)
                                 exoPlayer = player
 
-                                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                                player.setMediaSource(
+                                    ProgressiveMediaSource.Factory(
+                                        DataSource.Factory { ByteArrayDataSource(bytes) },
+                                    ).createMediaSource(MediaItem.fromUri("mem://voice-note")),
+                                )
                                 player.prepare()
                                 player.playWhenReady = true
                                 isPlayRequested = true

@@ -137,7 +137,10 @@ class WidgetRecordingService : Service() {
         WidgetRecordingState.setActive(this, false, null)
 
         if (send && id != null && file != null && result != null && peerId.isNotBlank()) {
-            repository.queueAudio(peerId, id, result.first, result.second)
+            // The note is sealed into the vault before it is sent.
+            scope.launch {
+                repository.queueAudio(peerId, id, result.first, result.second)
+            }
             ContextCompat.startForegroundService(
                 this,
                 Intent(this, FlashLinkService::class.java),

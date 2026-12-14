@@ -1,8 +1,66 @@
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+/**
+ * The values that are kept out of this source tree.
+ *
+ * The address of the relay and the key that opens it are not part of the
+ * repository. A build reads them from the build machine, so a copy of this
+ * source never names the server and never carries the key. They can come from
+ * a Gradle property, an environment variable, or the untracked
+ * local.properties file:
+ *
+ *   flashlink.relay.host=relay.example.com
+ *   flashlink.relay.key=<base64 of 32 random bytes>
+ *
+ * A build without them talks over the local network only, which is the safe
+ * answer for anybody who builds this source themselves.
+ */
+val localBuildProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
+fun buildValue(name: String, environment: String): String =
+    providers.gradleProperty(name).orNull
+        ?: providers.environmentVariable(environment).orNull
+        ?: localBuildProperties.getProperty(name)
+        ?: ""
+
+val relayHost = buildValue("flashlink.relay.host", "FLASHLINK_RELAY_HOST").trim()
+val relayKey = buildValue("flashlink.relay.key", "FLASHLINK_RELAY_KEY").trim()
+
+/**
+ * The private key that signs the release build.
+ *
+ * The key is not part of the repository. A build that does not find it falls
+ * back to the debug key, so the source can always be built and nobody is
+ * handed a signing key by accident.
+ */
+val signingStoreFile = buildValue("flashlink.signing.storeFile", "FLASHLINK_SIGNING_STORE_FILE")
+    .trim()
+val signingStorePassword =
+    buildValue("flashlink.signing.storePassword", "FLASHLINK_SIGNING_STORE_PASSWORD")
+val signingKeyAlias = buildValue("flashlink.signing.keyAlias", "FLASHLINK_SIGNING_KEY_ALIAS").trim()
+val signingKeyPassword =
+    buildValue("flashlink.signing.keyPassword", "FLASHLINK_SIGNING_KEY_PASSWORD")
+val hasReleaseKey = signingStoreFile.isNotBlank() &&
+    signingStorePassword.isNotBlank() &&
+    signingKeyAlias.isNotBlank()
+
+// The host travels through the app in an encoded form, so it does not sit in
+// the package as readable text.
+val relayHostEncoded = if (relayHost.isBlank()) {
+    ""
+} else {
+    Base64.getEncoder().encodeToString(relayHost.toByteArray(Charsets.UTF_8))
 }
 
 android {
@@ -18,10 +76,16 @@ android {
         // Version 2 (v1.1.0) was the Black Spider theme, which was withdrawn
         // because its widget did not lay out correctly.
         // Version 3 (v1.2.0) is the Naruto theme with a working camera scanner.
-        versionCode = 4
-        versionName = "1.2.0"
+        // Version 4 (v1.3.0) seals everything the app keeps on the phone and
+        // signs the build with a private key.
+        versionCode = 5
+        versionName = "1.3.0"
         // Shown in Settings, so the installed update is easy to recognise.
-        buildConfigField("String", "VersionLabel", "\"1.2\"")
+        buildConfigField("String", "VersionLabel", "\"1.3\"")
+        // The relay address and its key come from the build machine and are
+        // not part of this repository.
+        buildConfigField("String", "RelayHostEncoded", "\"$relayHostEncoded\"")
+        buildConfigField("String", "RelayKey", "\"$relayKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -35,9 +99,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Signed with the debug key so the small release build can be installed
-            // over an existing debug installation while testing.
-            signingConfig = signingConfigs.getByName("debug")
+            // The release build is signed with the private key of the build
+            // machine. Without that key the debug key is used, so the source
+            // stays buildable for anybody who downloads it.
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.create("release") {
+                    storeFile = file(signingStoreFile)
+                    storePassword = signingStorePassword
+                    keyAlias = signingKeyAlias
+                    keyPassword = signingKeyPassword
+                }
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

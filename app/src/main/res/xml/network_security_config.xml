@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    FlashLink does not speak plain HTTP.
+
+    The relay is reached over a secure WebSocket, and the local connection
+    between two phones is encrypted by the app itself with AES-256-GCM. This
+    file makes sure that no part of the app may fall back to an unencrypted
+    web request by accident.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

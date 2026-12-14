@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,9 +15,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.flashlink.app.service.FlashLinkService
 import com.flashlink.app.ui.FlashLinkApp
 import com.flashlink.app.ui.theme.FlashLinkThemeWithPreference
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var deepLinkCode by mutableStateOf<String?>(null)
@@ -40,6 +43,11 @@ class MainActivity : ComponentActivity() {
         intent?.removeExtra(EXTRA_CONVERSATION_ID)
         peerNavigationVersion++
         val repository = (application as FlashLinkApplication).repository
+        applyScreenshotBlocking(repository.screenshotBlocking.value)
+        // The switch in the settings applies right away, without a restart.
+        lifecycleScope.launch {
+            repository.screenshotBlocking.collect { applyScreenshotBlocking(it) }
+        }
         setContent {
             FlashLinkThemeWithPreference(repository) {
                 FlashLinkApp(
@@ -52,6 +60,18 @@ class MainActivity : ComponentActivity() {
         }
 
         requestNotificationPermissionIfNeeded()
+    }
+
+    /**
+     * Hides the app from screenshots and screen recorders when the user asked
+     * for it.
+     */
+    private fun applyScreenshotBlocking(blocking: Boolean) {
+        if (blocking) {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

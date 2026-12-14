@@ -75,7 +75,7 @@ object MessageNotifications {
             .setOnlyAlertOnce(true)
             .setGroup(IncomingNotificationGroup)
 
-        val photo = message.mediaPath?.let(::decodeThumbnail)
+        val photo = message.mediaPath?.let { decodeThumbnail(repository, it) }
         if (photo != null && message.kind == MessageKind.IMAGE) {
             builder.setLargeIcon(photo)
             builder.setStyle(NotificationCompat.BigPictureStyle().bigPicture(photo))
@@ -174,20 +174,24 @@ object MessageNotifications {
         return if (hash < 10_000) hash + 10_000 else hash
     }
 
-    private fun decodeThumbnail(path: String): Bitmap? {
-        val file = File(path)
-        if (!file.exists()) return null
+    private fun decodeThumbnail(repository: AppRepository?, path: String): Bitmap? {
+        // The photo is sealed on the disk, so it is opened before it is drawn.
+        val bytes = repository?.mediaStorage?.readBytes(path)
+            ?: runCatching { File(path).readBytes() }.getOrNull()
+            ?: return null
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sampleSize = 1
             while (bounds.outWidth / sampleSize > 1_024 ||
                 bounds.outHeight / sampleSize > 1_024
             ) {
                 sampleSize *= 2
             }
-            BitmapFactory.decodeFile(
-                path,
+            BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
                 BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
                     inPreferredConfig = Bitmap.Config.RGB_565

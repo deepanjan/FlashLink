@@ -1,7 +1,9 @@
 package com.flashlink.app.network
 
 import android.util.Log
+import com.flashlink.app.BuildConfig
 import com.flashlink.app.data.AppRepository
+import com.flashlink.app.data.RelayKeyPolicy
 import com.flashlink.app.data.PeerProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -167,9 +169,12 @@ internal class RelayTransport(
         fun connect() {
             if (closed.get() || stopped || connected.get()) return
             if (!connecting.compareAndSet(false, true)) return
-            val request = Request.Builder()
-                .url(toHttpUrl(url))
-                .build()
+            val builder = Request.Builder().url(toHttpUrl(url))
+            // The key opens the relay that ships with the app. A relay that
+            // the user points the app at belongs to somebody else and must
+            // never see the key.
+            networkKeyFor(url)?.let { builder.header(RelayKeyHeader, it) }
+            val request = builder.build()
             runCatching { client.newWebSocket(request, this) }
                 .onSuccess { socket.set(it) }
                 .onFailure {
@@ -302,6 +307,7 @@ internal class RelayTransport(
 
     companion object {
         private const val TAG = "FlashLinkRelay"
+        private const val RelayKeyHeader = "X-FlashLink-Key"
         private const val ProtocolVersion = 1.toByte()
         private const val ClientRegister = 1.toByte()
         private const val ClientRoute = 2.toByte()
@@ -327,6 +333,20 @@ internal class RelayTransport(
         private fun decodeBase64(value: String): ByteArray? = runCatching {
             Base64.getUrlDecoder().decode(value)
         }.getOrNull()
+
+        /**
+         * The key that opens the built-in relay, when the connection goes to
+         * that relay.
+         *
+         * The key comes from the build machine and is not part of the source
+         * tree, so a build made by somebody else has no key and cannot open
+         * the relay that ships with the app.
+         */
+        private fun networkKeyFor(url: String): String? = RelayKeyPolicy.keyFor(
+            url = url,
+            builtInUrl = NetworkConstants.DefaultRelayUrl,
+            key = BuildConfig.RelayKey,
+        )
 
         /**
          * The friend's inbox can be taken from the pairing code, or derived locally from the

@@ -1,5 +1,6 @@
 package com.flashlink.app.network
 
+import com.flashlink.app.BuildConfig
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -16,25 +17,25 @@ object NetworkConstants {
     /**
      * The relay that ships with the app.
      *
-     * It runs on the Cloudflare free plan, so every install can reach friends
-     * over mobile data without any setup.
+     * The host is put into the app when it is built and is not part of this
+     * source tree, so a copy of the source never names the server. The same is
+     * true of the key that opens the relay.
      *
-     * The host is decoded at run time rather than written out in full, so the
-     * address does not sit in the APK as plain text.
+     * A build without the host has no relay and talks over the local network
+     * only, which is the safe answer for anybody who builds this source
+     * themselves.
      */
-    val DefaultRelayUrl: String = "wss://" + RelayHost.decode()
+    val DefaultRelayUrl: String = RelayHost.decode(BuildConfig.RelayHostEncoded)
+        .let { host -> if (host.isBlank()) "" else "wss://$host" }
 }
 
 /**
- * Holds the host of the relay that ships with the app.
- *
- * It is kept apart from [NetworkConstants] and encoded so that the address is
- * not readable in the packaged app.
+ * Reads the relay host out of the value the build put into the app.
  */
 private object RelayHost {
-    private const val Encoded = "cmVsYXkuZXhhbXBsZS5jb20="
-
-    fun decode(): String = String(java.util.Base64.getDecoder().decode(Encoded))
+    fun decode(encoded: String): String = runCatching {
+        String(java.util.Base64.getDecoder().decode(encoded))
+    }.getOrDefault("")
 }
 
 object NetworkUtils {

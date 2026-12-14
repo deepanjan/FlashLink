@@ -186,18 +186,18 @@ private class FlashLinkViewsFactory(
     private fun thumbnail(message: ChatMessage): Bitmap? {
         val path = message.mediaPath ?: return null
         thumbnailCache.get(path)?.let { return it }
-        val file = File(path)
-        if (!file.exists()) return null
+        // The photo is sealed on the disk, so it is opened before it is drawn.
+        val bytes = repository.mediaStorage.readBytes(path) ?: return null
 
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             val sampleSize = calculateSampleSize(bounds.outWidth, bounds.outHeight, 480, 280)
             val options = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            val decoded = BitmapFactory.decodeFile(path, options) ?: return null
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
             val cropped = cropCenter(decoded, 320, 180)
             if (cropped !== decoded) decoded.recycle()
             thumbnailCache.put(path, cropped)

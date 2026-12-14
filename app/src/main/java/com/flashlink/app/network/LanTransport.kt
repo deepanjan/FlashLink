@@ -748,25 +748,12 @@ class LanTransport(private val repository: AppRepository) {
 
     private fun readMedia(message: ChatMessage): ByteArray {
         val path = message.mediaPath ?: throw IOException("Message has no media file")
-        val file = java.io.File(path)
-        if (!file.exists()) throw IOException("Media file is missing")
-        if (file.length() > NetworkConstants.MaxPlaintextBytes) throw IOException("Media file is too large")
-        return file.readBytes()
+        val bytes = repository.mediaStorage.readBytes(path) ?: throw IOException("Media file is missing")
+        if (bytes.size > NetworkConstants.MaxPlaintextBytes) throw IOException("Media file is too large")
+        return bytes
     }
 
-    private fun readAudioDuration(path: String): Long {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(path)
-            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull()
-                ?: 0L
-        } catch (_: Exception) {
-            0L
-        } finally {
-            runCatching { retriever.release() }
-        }
-    }
+    private fun readAudioDuration(path: String): Long = repository.mediaStorage.durationMs(path)
 
     private fun discoverySendLoop() {
         val socket = DatagramSocket()

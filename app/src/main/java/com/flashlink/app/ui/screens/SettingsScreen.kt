@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,6 +63,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val policy by repository.retentionPolicy.collectAsStateWithLifecycle()
     val themeMode by repository.themeMode.collectAsStateWithLifecycle()
+    val screenshotBlocking by repository.screenshotBlocking.collectAsStateWithLifecycle()
     val messages by repository.messages.collectAsStateWithLifecycle()
     var storageRevision by remember { mutableIntStateOf(0) }
     val storageBytes = remember(messages, policy, storageRevision) {
@@ -207,6 +209,49 @@ fun SettingsScreen(
                             repository.setRetentionPolicy(RetentionPolicy.KEEP_UNTIL_MANUAL)
                         },
                     )
+                }
+            }
+
+            Card {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(FlashLinkIcons.Storage, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Privacy",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Everything this app keeps - the keys of your friends, the chats, the photos and the voice notes - is sealed with a key that lives in the phone's own secure hardware. Nobody can read it out of a copy of the app's files.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Block screenshots",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "Hide the app from screenshots and screen recording.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = screenshotBlocking,
+                            onCheckedChange = { repository.setScreenshotBlocking(it) },
+                        )
+                    }
                 }
             }
 

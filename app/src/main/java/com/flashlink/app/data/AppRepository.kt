@@ -28,6 +28,7 @@ import java.util.UUID
 class AppRepository(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences("flashlink", Context.MODE_PRIVATE)
+    private val secureStore = SecureStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val persistenceMutex = Mutex()
     private val deliveryLock = Any()
@@ -35,7 +36,10 @@ class AppRepository(context: Context) {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
-    private val messageStore = MessageStore(File(appContext.filesDir, "message_history.json"))
+    private val messageStore = MessageStore(
+        File(appContext.filesDir, "message_history.json"),
+        secureStore,
+    )
     val mediaStorage = MediaStorage(appContext)
 
     private val _identity = MutableStateFlow(loadIdentity())
@@ -68,6 +72,20 @@ class AppRepository(context: Context) {
 
     private val _retentionPolicy = MutableStateFlow(loadRetentionPolicy())
     val retentionPolicy: StateFlow<RetentionPolicy> = _retentionPolicy.asStateFlow()
+
+    /**
+     * Whether the app hides itself from screenshots and screen recorders.
+     *
+     * It is off by default, because a screenshot is a normal way to show a
+     * chat to somebody. The chats are sealed on the disk either way.
+     */
+    private val _screenshotBlocking = MutableStateFlow(loadScreenshotBlocking())
+    val screenshotBlocking: StateFlow<Boolean> = _screenshotBlocking.asStateFlow()
+
+    fun setScreenshotBlocking(blocking: Boolean) {
+        preferences.edit().putBoolean(Keys.screenshotBlocking, blocking).apply()
+        _screenshotBlocking.value = blocking
+    }
 
     private val _relayUrl = MutableStateFlow(loadRelayUrl())
 
@@ -110,13 +128,16 @@ class AppRepository(context: Context) {
             if (_retentionPolicy.value == RetentionPolicy.AUTO_DELETE_7_DAYS) {
                 cleanupExpiredMessages()
             }
+            // The media of an installation that did not encrypt yet is sealed
+            // in the background after an update.
+            mediaStorage.sealLegacyFiles()
         }
     }
 
     fun setDisplayName(name: String) {
         val cleanName = name.trim().take(40).ifEmpty { "My device" }
         val updated = _identity.value.copy(displayName = cleanName)
-        preferences.edit().putString(Keys.deviceName, cleanName).apply()
+        writeSecret(Keys.deviceName, cleanName)
         _identity.value = updated
     }
 
@@ -230,10 +251,10 @@ class AppRepository(context: Context) {
      * clearing it in Settings really does switch the app back to LAN only.
      */
     private fun loadRelayUrl(): String {
-        val stored = preferences.getString(Keys.relayUrl, null)
+        val stored = readSecret(Keys.relayUrl)
         val resolved = RelayUrlPolicy.resolve(stored)
         if (resolved != stored) {
-            preferences.edit().putString(Keys.relayUrl, resolved).apply()
+            writeSecret(Keys.relayUrl, resolved)
             val previous = stored?.trim()
             if (previous != null && RelayUrlPolicy.isTemporaryTunnel(previous)) {
                 migratePeersToRelay(previous, resolved)
@@ -259,7 +280,7 @@ class AppRepository(context: Context) {
     fun setRelayUrl(url: String): Boolean {
         val cleanUrl = if (url.isBlank()) "" else RelayEndpoint.normalize(url) ?: return false
         val previousUrl = _relayUrl.value
-        preferences.edit().putString(Keys.relayUrl, cleanUrl).apply()
+        writeSecret(Keys.relayUrl, cleanUrl)
         _relayUrl.value = cleanUrl
         if (previousUrl != cleanUrl) {
             _peers.update { peers ->
@@ -471,7 +492,7 @@ class AppRepository(context: Context) {
         return id to mediaStorage.newAudioFile(id)
     }
 
-    fun queueAudio(
+    suspend fun queueAudio(
         conversationId: String,
         messageId: String,
         file: File,
@@ -481,11 +502,14 @@ class AppRepository(context: Context) {
         // A small margin is allowed, because the recorder is stopped by a timer
         // and the last fraction of a second is measured a little late.
         if (durationMs > NetworkConstants.MaxVoiceNoteMs + 2_000L) return null
+        // The note is moved into the vault, so the plain recording is gone from
+        // the disk before the message is sent.
+        val sealed = mediaStorage.sealRecording(messageId, file)
         return enqueue(
             id = messageId,
             peerId = conversationId,
             kind = MessageKind.AUDIO,
-            mediaPath = file.absolutePath,
+            mediaPath = sealed.absolutePath,
             durationMs = durationMs,
         )
     }
@@ -556,43 +580,68 @@ class AppRepository(context: Context) {
     }
 
     private fun savePeers() {
-        preferences.edit().putString(Keys.peers, json.encodeToString(_peers.value)).apply()
+        writeSecret(Keys.peers, json.encodeToString(_peers.value))
     }
 
     private fun saveGroups() {
-        preferences.edit().putString(Keys.groups, json.encodeToString(_groups.value)).apply()
+        writeSecret(Keys.groups, json.encodeToString(_groups.value))
+    }
+
+    /**
+     * Writes a value that must not be readable in the app's files.
+     *
+     * The value is encrypted with the key of the Keystore, so a copy of the
+     * preferences file is worth nothing.
+     */
+    private fun writeSecret(name: String, value: String) {
+        preferences.edit().putString(name, secureStore.encryptText(value)).apply()
+    }
+
+    /**
+     * Reads a value that must not be readable in the app's files.
+     *
+     * A value that was written before the app encrypted its storage is read
+     * as it is and then written again in the encrypted form.
+     */
+    private fun readSecret(name: String): String? {
+        val stored = preferences.getString(name, null) ?: return null
+        val value = secureStore.readText(stored)
+        if (!secureStore.isEncrypted(stored)) {
+            writeSecret(name, value)
+        }
+        return value
     }
 
     private fun loadIdentity(): DeviceIdentity {
         val id = preferences.getString(Keys.deviceId, null) ?: UUID.randomUUID().toString().also {
             preferences.edit().putString(Keys.deviceId, it).apply()
         }
-        val displayName = preferences.getString(Keys.deviceName, null) ?: "My device"
-        val secret = preferences.getString(Keys.deviceSecret, null)
+        val displayName = readSecret(Keys.deviceName) ?: "My device"
+        val secret = readSecret(Keys.deviceSecret)
             ?: com.flashlink.app.network.CryptoBox.newSecret().also {
-                preferences.edit().putString(Keys.deviceSecret, it).apply()
+                writeSecret(Keys.deviceSecret, it)
             }
         return DeviceIdentity(id = id, displayName = displayName, secret = secret)
     }
 
     private fun loadOrCreateRelayToken(): String {
-        preferences.getString(Keys.relayToken, null)?.let { stored ->
+        readSecret(Keys.relayToken)?.let { stored ->
             if (runCatching { Base64.getUrlDecoder().decode(stored) }.getOrNull()?.size == 32) {
                 return stored
             }
         }
         val token = CryptoBox.newSecret()
-        preferences.edit().putString(Keys.relayToken, token).apply()
+        writeSecret(Keys.relayToken, token)
         return token
     }
 
     private fun loadPeers(): List<PeerProfile> {
-        val raw = preferences.getString(Keys.peers, null) ?: return emptyList()
+        val raw = readSecret(Keys.peers) ?: return emptyList()
         return runCatching { json.decodeFromString<List<PeerProfile>>(raw) }.getOrDefault(emptyList())
     }
 
     private fun loadGroups(): List<GroupProfile> {
-        val raw = preferences.getString(Keys.groups, null) ?: return emptyList()
+        val raw = readSecret(Keys.groups) ?: return emptyList()
         return runCatching { json.decodeFromString<List<GroupProfile>>(raw) }.getOrDefault(emptyList())
     }
 
@@ -608,6 +657,9 @@ class AppRepository(context: Context) {
             .getOrDefault(RetentionPolicy.AUTO_DELETE_7_DAYS)
     }
 
+    private fun loadScreenshotBlocking(): Boolean =
+        preferences.getBoolean(Keys.screenshotBlocking, false)
+
     private object Keys {
         const val deviceId = "device_id"
         const val deviceName = "device_name"
@@ -618,5 +670,6 @@ class AppRepository(context: Context) {
         const val relayUrl = "relay_url"
         const val relayToken = "relay_token"
         const val themeMode = "theme_mode"
+        const val screenshotBlocking = "screenshot_blocking"
     }
 }

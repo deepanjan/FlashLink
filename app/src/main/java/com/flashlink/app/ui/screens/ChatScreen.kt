@@ -207,6 +207,7 @@ fun ChatScreen(
                         message = message,
                         outgoing = outgoing,
                         senderName = senderName,
+                        media = repository.mediaStorage,
                     )
                 }
             }
@@ -303,7 +304,10 @@ private fun ChatComposer(
         recordingFile = null
         recordingElapsed = 0L
         if (id != null && file != null && result != null) {
-            repository.queueAudio(conversationId, id, result.first, result.second)
+            // The note is sealed into the vault before it is sent.
+            scope.launch {
+                repository.queueAudio(conversationId, id, result.first, result.second)
+            }
         }
     }
 

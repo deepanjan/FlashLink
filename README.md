@@ -2,12 +2,19 @@
 
 FlashLink is a native Android app for private, instant communication between paired friends on the same Wi-Fi network or over the internet through an optional encrypted relay. It has no account, analytics, or advertising, and the relay never receives a message key.
 
-## Download
+## Getting the app
 
-- [`app-release.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-release.apk) - about 2.8 MB, the minified build, install this one.
-- [`app-debug.apk`](https://github.com/deepanjan/FlashLink/releases/download/v1.0.0/app-debug.apk) - about 15 MB, the unminified build, only needed if the small one misbehaves on a specific phone.
+The app is handed to the people who use it directly. It is deliberately **not**
+attached to the public releases of this repository: the build that reaches a
+friend carries the key of the relay, and that key should not be downloadable
+by everybody.
 
-Both are signed with the same key, so the small build installs over an existing installation without losing your paired friends or messages.
+- Ask for `app-release.apk` and install it. It is about 3 MB.
+- The file is signed with a private key, so Android asks you to remove an
+  older copy first. That clears the pairing, so pair the two phones again
+  with a QR code afterwards. One time, then ordinary updates work again.
+- The debug build (`app-debug.apk`, about 15 MB) is only needed if the small
+  one misbehaves on a specific phone.
 
 ## Features
 
@@ -16,7 +23,7 @@ Both are signed with the same key, so the small build installs over an existing 
 - Send text, voice notes, and photos.
 - Group chat for up to seven people, with every message still encrypted separately for each member.
 - Receive messages in real time over encrypted local TCP sockets, or over an internet relay when the phones are on mobile data or different networks.
-- Persist chat history and media locally in the app's private storage.
+- Keep the chat history, the photos and the voice notes on the phone encrypted, with a key that lives in the phone's own secure hardware.
 - Show delivery state (sending, sent, delivered, or failed) in the app, notification shade, and lock screen.
 - Run a persistent foreground service so the app can keep receiving messages.
 - Use a home-screen widget that shows the most recent sender-labelled messages, including photo thumbnails and voice-note playback.
@@ -26,6 +33,7 @@ Both are signed with the same key, so the small build installs over an existing 
 - A visible recording light in the app and in the widget, with a hard two-minute limit on every voice note.
 - Choose seven-day automatic deletion or keep-until-manual storage, and manually wipe all text and media.
 - Rename this device and see nearby paired/unpaired devices.
+- Optionally hide the app from screenshots and screen recorders.
 
 ## Technology
 
@@ -52,14 +60,14 @@ app/src/main/java/com/flashlink/app/
 ```
 
 The relay that carries messages between different networks is not part of this
-repository. It is kept in a private repository, so the address and the server
-source stay out of the hands of anyone who looks at the app.
+repository. It is kept in a private repository, so the address, the key and
+the server source stay out of the hands of anyone who looks at the app.
 
 ## Build prerequisites
 
 The project targets Android 15 (API 35), requires Android 8.0+ (API 26), and builds with JDK 17.
 
-1. Install Android Studio (Ladybug or newer) and its Android SDK.
+1. Install Android Studio (Ladybug or newer) and your Android SDK.
 2. Make sure SDK Platform 35 and Build Tools are installed.
 3. Open this directory in Android Studio, or set `JAVA_HOME` and `ANDROID_HOME` and run:
 
@@ -68,6 +76,36 @@ The project targets Android 15 (API 35), requires Android 8.0+ (API 26), and bui
 ```
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+### The relay is a build input, not part of the source
+
+A build reads the address of the relay and the key that opens it from the
+build machine, so a copy of this source never names the server and never
+carries the key. The values can come from a Gradle property, an environment
+variable, or the untracked `local.properties`:
+
+```properties
+flashlink.relay.host=relay.example.com
+flashlink.relay.key=<the key of the relay>
+```
+
+A build without them talks over the local network only, which is the safe
+answer for anybody who builds this source themselves. The key is only sent to
+the relay it belongs to; a relay that the user points the app at never sees
+it.
+
+The release build is signed in the same way. Put the private key on the build
+machine and name it in `local.properties`:
+
+```properties
+flashlink.signing.storeFile=/path/to/flashlink-release.jks
+flashlink.signing.storePassword=<password>
+flashlink.signing.keyAlias=flashlink
+flashlink.signing.keyPassword=<password>
+```
+
+Without those values the release build falls back to the debug key, so the
+source stays buildable for anybody who downloads it.
 
 ### Small release build
 
@@ -79,14 +117,10 @@ and resource:
 .\gradlew.bat assembleRelease
 ```
 
-The output is `app/build/outputs/apk/release/app-release.apk` and it is about **2.9 MB**,
-compared with roughly 14 MB for the unminified debug build. It is signed with the
-local debug key so it can be installed over an existing debug build while testing;
-replace `signingConfig` in `app/build.gradle.kts` with a real release key before
-publishing to anyone else.
+The output is `app/build/outputs/apk/release/app-release.apk` and it is about **3 MB**,
+compared with roughly 14 MB for the unminified debug build.
 
-Both APKs are attached to the GitHub release: `app-release.apk` is the small one to
-install, and `app-debug.apk` is kept as a fallback in case the minified build has a
+Both APKs are kept as a fallback in case the minified build has a
 problem on a specific phone.
 
 ### Keeping the APK small
@@ -205,8 +239,29 @@ Cellular networks normally hide each phone behind carrier NAT, so two phones can
 - The relay is **built into the app**. There is nothing to configure, and the same pairing code works over mobile data as it does over Wi-Fi. The address is kept out of the interface and out of the pairing codes, so it is not handed to everyone a code is shared with.
 - Messages use the relay when no local socket is already established, and fall back to the local network otherwise.
 - The relay runs on Cloudflare's free plan. It costs nothing, it does not expire, and it needs no card. The free plan allows 100,000 requests a day and 32 MiB WebSocket messages, which is far more than 50 people need. An idle phone costs nothing because the relay hibernates between messages.
+- The relay is opened by a key that only the author's build carries. A client without that key cannot register a new inbox, so the relay cannot be used by strangers even if they learn its address. A phone that was already known before the key existed may keep using the relay with its own token, so old installations are not cut off.
+- One connection may send a limited number of routes per second, and only a limited number of clients may be connected at once.
 
-The relay itself is not open source in this repository. It is kept private, together with its address, in a separate repository so that nobody can find the server and use it without permission.
+The relay itself is not open source in this repository. It is kept private, together with its address and its key, so that nobody can find the server and use it without permission.
+
+## Security
+
+- **On the wire.** Every message is encrypted on the sending phone with AES-256-GCM, using a key that the two phones derive from their pairing code. The relay and the local network only ever see bytes they cannot read.
+- **On the phone.** The device key, the keys of the friends, the chat history, the photos and the voice notes are all encrypted with a key that lives in the Android Keystore. On a phone with a secure element the key never leaves the chip. A copy of the app's files is worth nothing without the phone.
+- **No backup.** The app does not back its data up to the cloud, so a restored copy could not be opened anyway.
+- **No plain web traffic.** The app is not allowed to make an unencrypted web request.
+- **No tracking.** No account, no analytics, no advertising, no contacts, no location, no cloud storage.
+- **Screenshots.** The chats can be hidden from screenshots and screen recorders with a switch in the settings.
+
+See `SECURITY.md` for the details and for how to report a problem.
+
+## Licence
+
+FlashLink is published under the licence in `LICENSE`. It may be studied, run
+and changed for free, and used by friends for free. It may **not** be sold,
+redistributed, or turned into a product that people pay for, and the name and
+the logo of the app may not be used for anything else. The libraries that come
+with it keep their own licences; see `THIRD_PARTY_LICENSES.md` and `NOTICE`.
 
 ## Permissions
 
@@ -267,7 +322,9 @@ The same manual wipe also removes orphaned media files. Paired friends and their
 - The relay still sees connection metadata (IP address, timing, and inbox identifiers), even though it cannot read message contents.
 - Pairing trusts the first code shared by a friend. There is no contact-key verification screen yet.
 - Background behavior is tuned for modern Android foreground-service rules and may still require the user to keep the app installed and notifications enabled.
-- Media is stored unencrypted at rest in Android's app-private directory; in-transit payloads are encrypted.
+- The address of the relay is in the app, so it can be found by somebody who looks hard enough at the package. It is protected by the key that opens it, and the relay cannot read a message.
+- The key of the relay is in the app as well, so it can be recovered by somebody who has the package. It can be changed at any time, and the relay itself only ever carries bytes it cannot read.
+- A voice note is recorded into the cache for as long as the recorder needs it, and is sealed into the vault as soon as it is finished.
 
 ## Tests
 
@@ -285,4 +342,8 @@ The releases are numbered from the first build that friends received:
 
 - **v0.0.0** — version 0, the first build.
 - **v1.0.0** — version 1, the first update: teams, the ninja look, dark mode, and the recording light.
+- **v1.1.0** — version 2, the Black Spider theme. Withdrawn, because its widget did not lay out correctly.
+- **v1.2.0** — version 3, the Naruto theme with a working camera scanner and messages that arrive.
+- **v1.3.0** — version 4, everything on the phone is encrypted, the relay is protected by a key, and the build is signed with a private key.
+
 
