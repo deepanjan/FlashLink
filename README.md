@@ -4,15 +4,24 @@ FlashLink is a native Android app for private, instant communication between pai
 
 ## Getting the app
 
-The app is handed to the people who use it directly. It is deliberately **not**
-attached to the public releases of this repository: the build that reaches a
-friend carries the key of the relay, and that key should not be downloadable
-by everybody.
+There are two builds, and they differ in one thing only: whether the relay is inside them.
 
-- Ask for `app-release.apk` and install it. It is about 3 MB.
-- The file is signed with a private key, so Android asks you to remove an
-  older copy first. That clears the pairing, so pair the two phones again
-  with a QR code afterwards. One time, then ordinary updates work again.
+- **The build that reaches friends** is handed out directly. It works over the
+  local Wi-Fi network **and** over mobile data, with nothing to set up: the app
+  always tries the local network first and falls back to the relay by itself.
+  It carries the key of the relay, which is why it is not downloadable by
+  everybody.
+- **The build in the public release** is the same app with the same
+  encryption and the same pairing, but it talks over the **local network
+  only**. It carries neither the address nor the key of the relay, so it is
+  safe to download and to look at.
+
+Both are signed with the same private key, so one can replace the other.
+The first installation of a new version has to remove the old one first,
+which clears the pairing; pair the two phones again with a QR code. Later
+updates work as usual.
+
+- The release build (`app-release.apk`) is about 3 MB.
 - The debug build (`app-debug.apk`, about 15 MB) is only needed if the small
   one misbehaves on a specific phone.
 
@@ -241,6 +250,7 @@ Cellular networks normally hide each phone behind carrier NAT, so two phones can
 - The relay runs on Cloudflare's free plan. It costs nothing, it does not expire, and it needs no card. The free plan allows 100,000 requests a day and 32 MiB WebSocket messages, which is far more than 50 people need. An idle phone costs nothing because the relay hibernates between messages.
 - The relay is opened by a key that only the author's build carries. A client without that key cannot register a new inbox, so the relay cannot be used by strangers even if they learn its address. A phone that was already known before the key existed may keep using the relay with its own token, so old installations are not cut off.
 - One connection may send a limited number of routes per second, and only a limited number of clients may be connected at once.
+- The app always tries the local network first and uses the relay only when there is no local path, so two phones next to each other never touch the internet.
 
 The relay itself is not open source in this repository. It is kept private, together with its address and its key, so that nobody can find the server and use it without permission.
 
