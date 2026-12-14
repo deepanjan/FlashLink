@@ -42,8 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.Conversations
 import com.flashlink.app.ui.FlashLinkIcons
-import com.flashlink.app.ui.NinjaBadgeChip
-import com.flashlink.app.ui.NinjaScrollCard
+import com.flashlink.app.ui.SpiderBadgeChip
+import com.flashlink.app.ui.SpiderScrollCard
 import kotlinx.coroutines.launch
 
 /**
@@ -105,7 +105,7 @@ fun GroupCreateScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                NinjaScrollCard {
+                SpiderScrollCard {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             text = "Team name",
@@ -139,7 +139,7 @@ fun GroupCreateScreen(
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
-                    NinjaBadgeChip(
+                    SpiderBadgeChip(
                         text = "${selected.size + 1}/${Conversations.MaxGroupMembers}",
                         container = MaterialTheme.colorScheme.secondary,
                         content = MaterialTheme.colorScheme.onSecondary,
