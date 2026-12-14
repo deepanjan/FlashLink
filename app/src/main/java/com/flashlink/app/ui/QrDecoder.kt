@@ -49,14 +49,73 @@ object QrDecoder {
         val height = image.height
         if (width <= 0 || height <= 0) return null
 
-        logLayout(image, plane, width, height)
+        val rotation = image.imageInfo.rotationDegrees
+        logLayout(image, plane, width, height, rotation)
 
         val luminance = luminanceFromPlane(plane, width, height) ?: return null
+
+        // The frame arrives in the sensor's own orientation, so a code shown
+        // upright on the other phone's screen reaches us turned on its side.
+        // Both readings are tried, because a square code can also happen to
+        // arrive the right way up.
         val decoded = decodeLuminance(luminance, width, height)
+            ?: rotateLuminance(luminance, width, height, rotation)?.let { rotated ->
+                decodeLuminance(rotated.first, rotated.second, rotated.third)
+            }
         if (decoded != null && BuildConfig.DEBUG) {
             Log.i(TAG, "decoded a code from the camera")
         }
         return decoded
+    }
+
+    /**
+     * Turns a luminance buffer by a quarter turn.
+     *
+     * @return the rotated buffer with its new width and height, or null when
+     *   the angle is not a right angle.
+     */
+    internal fun rotateLuminance(
+        luminance: ByteArray,
+        width: Int,
+        height: Int,
+        degrees: Int,
+    ): Triple<ByteArray, Int, Int>? {
+        val angle = ((degrees % 360) + 360) % 360
+        if (angle == 0) return null
+        if (angle != 90 && angle != 180 && angle != 270) return null
+
+        val rotated = ByteArray(width * height)
+        when (angle) {
+            90 -> {
+                // A quarter turn to the right: the new width is the old height.
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        rotated[x * height + (height - 1 - y)] = luminance[y * width + x]
+                    }
+                }
+                return Triple(rotated, height, width)
+            }
+
+            180 -> {
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        rotated[(height - 1 - y) * width + (width - 1 - x)] =
+                            luminance[y * width + x]
+                    }
+                }
+                return Triple(rotated, width, height)
+            }
+
+            else -> {
+                // A quarter turn to the left.
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        rotated[(width - 1 - x) * height + y] = luminance[y * width + x]
+                    }
+                }
+                return Triple(rotated, height, width)
+            }
+        }
     }
 
     @Volatile
@@ -67,11 +126,13 @@ object QrDecoder {
         plane: ImageProxy.PlaneProxy,
         width: Int,
         height: Int,
+        rotation: Int,
     ) {
         if (!BuildConfig.DEBUG) return
         val buffer = plane.buffer
-        val layout = "w=$width h=$height planes=${image.planes.size} rowStride=${plane.rowStride} " +
-            "pixelStride=${plane.pixelStride} limit=${buffer.limit()} capacity=${buffer.capacity()}"
+        val layout = "w=$width h=$height rot=$rotation planes=${image.planes.size} " +
+            "rowStride=${plane.rowStride} pixelStride=${plane.pixelStride} " +
+            "limit=${buffer.limit()} capacity=${buffer.capacity()}"
         if (layout != lastLayout) {
             lastLayout = layout
             Log.i(TAG, "camera frame $layout")

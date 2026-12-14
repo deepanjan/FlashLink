@@ -7,6 +7,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.nio.ByteBuffer
 
@@ -170,5 +171,41 @@ class QrDecoderCameraTest {
         val luminance = QrDecoder.luminanceFromBuffer(buffer, rowStride, 1, width, height)
         assertNotNull(luminance)
         assertEquals(payload, QrDecoder.decodeLuminance(luminance!!, width, height))
+    }
+
+    /**
+     * The camera hands the frame in the sensor's own orientation, so a code
+     * that stands upright on the other phone's screen reaches the decoder
+     * turned on its side. Every right angle has to be readable.
+     */
+    @Test
+    fun decodesQrFromEveryRightAngle() {
+        val width = 720
+        val height = 960
+        val frame = frameWithQr(
+            width = width,
+            height = height,
+            qrPixels = 320,
+            offsetX = (width - 320) / 2,
+            offsetY = (height - 320) / 2,
+        )
+
+        for (angle in listOf(90, 180, 270)) {
+            val rotated = QrDecoder.rotateLuminance(frame, width, height, angle)
+            assertNotNull("the frame was not turned by $angle degrees", rotated)
+            val (buffer, rotatedWidth, rotatedHeight) = rotated!!
+            val decoded = QrDecoder.decodeLuminance(buffer, rotatedWidth, rotatedHeight)
+            assertEquals("the code was not read at $angle degrees", payload, decoded)
+        }
+    }
+
+    /** A frame that is not turned keeps its own size. */
+    @Test
+    fun keepsTheFrameWhenNoTurnIsNeeded() {
+        val width = 320
+        val height = 240
+        val frame = ByteArray(width * height) { 0x7F.toByte() }
+        assertNull(QrDecoder.rotateLuminance(frame, width, height, 0))
+        assertNull(QrDecoder.rotateLuminance(frame, width, height, 45))
     }
 }

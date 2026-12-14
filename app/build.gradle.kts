@@ -13,12 +13,15 @@ android {
         applicationId = "com.flashlink.app"
         minSdk = 26
         targetSdk = 35
-        // Version 0 was the first build that friends received. This build is
-        // version 1, the first update on top of it.
-        versionCode = 2
-        versionName = "1.0.0"
+        // Version 0 was the first build that friends received.
+        // Version 1 (v1.0.0) was the Naruto village theme.
+        // Version 2 (v1.1.0) was the Black Spider theme, which was withdrawn
+        // because its widget did not lay out correctly.
+        // Version 3 (v1.2.0) is the Naruto theme with a working camera scanner.
+        versionCode = 4
+        versionName = "1.2.0"
         // Shown in Settings, so the installed update is easy to recognise.
-        buildConfigField("String", "VersionLabel", "\"1\"")
+        buildConfigField("String", "VersionLabel", "\"1.2\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

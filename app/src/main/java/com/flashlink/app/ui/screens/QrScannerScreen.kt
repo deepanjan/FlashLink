@@ -10,11 +10,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +71,7 @@ fun QrScannerScreen(
         )
     }
     var galleryError by remember { mutableStateOf<String?>(null) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
     var isProcessingImage by remember { mutableStateOf(false) }
 
     val scanHandled = remember { AtomicBoolean(false) }
@@ -178,6 +181,7 @@ fun QrScannerScreen(
                     scanHandled = scanHandled,
                     galleryActive = galleryActive,
                     onCodeScanned = currentOnCodeScanned,
+                    onCameraError = { cameraError = it },
                 )
             } else {
                 Text(
@@ -201,6 +205,26 @@ fun QrScannerScreen(
                     )
                 }
             }
+
+            cameraError?.let { message ->
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(text = "The camera could not start.")
+                        Text(
+                            text = message,
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -211,13 +235,17 @@ private fun QrCameraPreview(
     scanHandled: AtomicBoolean,
     galleryActive: AtomicBoolean,
     onCodeScanned: (String) -> Unit,
+    onCameraError: (String?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val previewView = remember(context) {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            // The preview is drawn inside the app window. The surface based
+            // mode would put the picture behind the window, where the dark
+            // background hides it and the camera looks broken.
+            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         }
     }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -236,7 +264,10 @@ private fun QrCameraPreview(
                 if (disposed) return@addListener
 
                 val provider = runCatching { providerFuture.get() }.getOrNull()
-                    ?: return@addListener
+                if (provider == null) {
+                    onCameraError("The camera service did not answer.")
+                    return@addListener
+                }
                 if (disposed) return@addListener
 
                 val preview = Preview.Builder().build().also {
@@ -245,11 +276,17 @@ private fun QrCameraPreview(
                 val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(
                         ResolutionSelector.Builder()
+                            .setAspectRatioStrategy(
+                                // A 4:3 frame holds the most pixels per module and
+                                // every phone camera offers it. The fallback lets
+                                // CameraX use another ratio when a device has none.
+                                AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY,
+                            )
                             .setResolutionStrategy(
-                                // A 4:3 size the camera actually offers. Asking for
-                                // 1280x720 silently fell back to 960x720, which left
-                                // too few pixels per module to read a dense pairing
-                                // code from the other phone's screen.
+                                // 1280x960 is a size most cameras can deliver. The
+                                // fallback rule picks the closest size the camera
+                                // really has, so an unsupported request never stops
+                                // the scanner from starting.
                                 ResolutionStrategy(
                                     Size(1280, 960),
                                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
@@ -295,6 +332,9 @@ private fun QrCameraPreview(
                     boundProvider = provider
                     boundPreview = preview
                     boundAnalysis = analysis
+                    onCameraError(null)
+                }.onFailure { error ->
+                    onCameraError(error.message ?: error::class.java.simpleName)
                 }
             },
             mainExecutor,

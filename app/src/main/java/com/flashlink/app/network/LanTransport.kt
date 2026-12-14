@@ -1,6 +1,7 @@
 package com.flashlink.app.network
 
 import android.media.MediaMetadataRetriever
+import android.util.Log
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.ChatMessage
 import com.flashlink.app.data.Conversations
@@ -46,6 +47,7 @@ class LanTransport(private val repository: AppRepository) {
     }
     private val connections = ConcurrentHashMap<String, PeerConnection>()
     private val allConnections = ConcurrentHashMap.newKeySet<PeerConnection>()
+    private val lastLocalAttempt = ConcurrentHashMap<String, Long>()
     private val connectionCreationLock = Any()
 
     @Volatile
@@ -90,9 +92,47 @@ class LanTransport(private val repository: AppRepository) {
             ?: repository.relayUrl.value.takeIf { it.isNotBlank() }
         if (relayUrl != null) {
             relayTransport.ensureConnected(relayUrl)
+        }
+        // The local connection is kept even when the relay is ready. It is
+        // faster, and it is also the handshake that tells the friend who this
+        // phone is, which the relay cannot do on its own.
+        ensureLocalConnection(peer)
+    }
+
+    /**
+     * Opens the local connection to a friend in the background.
+     *
+     * Attempts are spaced out, because a friend that is on mobile data is not
+     * reachable on the local network and every attempt would only wait for
+     * the timeout before it gives up.
+     *
+     * @param frame a message that is written over the local connection once it
+     *   is open. The friend sorts out the duplicate that the relay may also
+     *   deliver, because messages are kept once per message id.
+     */
+    private fun ensureLocalConnection(peer: PeerProfile, frame: NetworkFrame? = null) {
+        val live = connections[peer.id]?.takeIf { it.isAlive }
+        if (live != null) {
+            if (frame != null) runCatching { live.writeFrame(frame) }
             return
         }
-        ensureConnection(peer)
+        // A friend that was learned over the relay has no local address yet,
+        // and this phone must not look for itself.
+        if (peer.host.isBlank() || peer.host == "127.0.0.1" || peer.host == "localhost") return
+        val now = System.currentTimeMillis()
+        val last = lastLocalAttempt[peer.id] ?: 0L
+        if (now - last < LocalConnectIntervalMs) return
+        lastLocalAttempt[peer.id] = now
+        Log.i(TAG, "local: trying ${peer.host}:${peer.port} for ${peer.displayName}")
+        executor.execute {
+            runCatching {
+                val connection = ensureConnection(peer)
+                if (frame != null) connection.writeFrame(frame)
+                Log.i(TAG, "local: connected to ${peer.displayName}")
+            }.onFailure { error ->
+                Log.w(TAG, "local: ${peer.displayName} was not reachable", error)
+            }
+        }
     }
 
     fun setRelayUrl(url: String) {
@@ -204,17 +244,10 @@ class LanTransport(private val repository: AppRepository) {
             return runCatching { liveConnection.writeFrame(frame) }.isSuccess
         }
         if (relayTransport.send(peer, frame)) {
-            // The relay accepted the route, but it may still be offline. Try the local
-            // network in the background so friends on the same Wi-Fi are not blocked by
-            // an unreachable relay. Duplicate deliveries are de-duplicated by message id.
-            if (!relayTransport.isLive(peer) && connections[peer.id]?.isAlive != true) {
-                executor.execute {
-                    runCatching {
-                        val fallback = ensureConnection(peer)
-                        fallback.writeFrame(frame)
-                    }
-                }
-            }
+            // The relay accepted the route, but it may still be offline. The
+            // local network is tried in the background as well, so friends on
+            // the same Wi-Fi are not held up by an unreachable relay.
+            ensureLocalConnection(peer, frame)
             return true
         }
         return runCatching {
@@ -409,6 +442,16 @@ class LanTransport(private val repository: AppRepository) {
     }
 
     private fun handleIncomingFrame(frame: NetworkFrame, connection: PeerConnection?) {
+        // An introduction may come from a phone that is not a peer yet, so it
+        // is answered before the peer list is consulted.
+        if (frame.type == FrameType.AUTH) {
+            handleIntroduction(frame)
+            return
+        }
+        if (frame.type == FrameType.AUTH_OK) {
+            handleIntroductionReply(frame)
+            return
+        }
         val peer = repository.getPeer(frame.senderId) ?: return
         try {
             when (frame.type) {
@@ -466,6 +509,105 @@ class LanTransport(private val repository: AppRepository) {
         } catch (_: Exception) {
             connection?.close()
         }
+    }
+
+    /**
+     * Handles an introduction that arrived over the relay.
+     *
+     * The sender encrypts the introduction with this phone's own secret, so
+     * only the friend that holds this secret can introduce itself. That is the
+     * same check the local handshake makes, and the same pair is derived from
+     * it, so both sides end up with the same key.
+     */
+    private fun handleIntroduction(frame: NetworkFrame) {
+        val identity = repository.identity.value
+        val text = runCatching {
+            String(CryptoBox.decrypt(frame.payload, identity.secret), Charsets.UTF_8)
+        }.getOrNull() ?: return
+        val parts = text.split('|')
+        if (parts.size != 5 || parts[0] != "AUTH" || parts[1] != frame.senderId) return
+        val timestamp = parts[2].toLongOrNull() ?: return
+        if (abs(System.currentTimeMillis() - timestamp) >= 600_000L) return
+
+        val senderGlobalSecret = parts[3]
+        val senderName = runCatching {
+            String(Base64.getUrlDecoder().decode(parts[4]), Charsets.UTF_8)
+        }.getOrDefault("Friend")
+        val pairSecret = CryptoBox.derivePairSecret(
+            identity.id,
+            identity.secret,
+            frame.senderId,
+            senderGlobalSecret,
+        )
+        val existing = repository.getPeer(frame.senderId)
+        val peer = (existing ?: PeerProfile(
+            id = frame.senderId,
+            displayName = senderName,
+            host = "127.0.0.1",
+            port = NetworkConstants.MessagePort,
+            secret = pairSecret,
+        )).copy(
+            displayName = senderName.ifBlank { existing?.displayName ?: "Friend" },
+            secret = pairSecret,
+            bootstrapSecret = senderGlobalSecret,
+            lastSeenAt = System.currentTimeMillis(),
+            relayUrl = existing?.relayUrl
+                ?: repository.relayUrl.value.takeIf { it.isNotBlank() },
+        )
+        repository.upsertPeer(peer)
+
+        // The answer carries this phone's own secret back, so the sender can
+        // learn the name and the secret of the friend it just introduced
+        // itself to.
+        val encodedName = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(identity.displayName.toByteArray(Charsets.UTF_8))
+        val response = CryptoBox.encrypt(
+            "OK|${frame.senderId}|${identity.secret}|$encodedName".toByteArray(Charsets.UTF_8),
+            pairSecret,
+        )
+        relayTransport.send(
+            peer,
+            NetworkFrame(
+                type = FrameType.AUTH_OK,
+                senderId = identity.id,
+                messageId = "",
+                timestamp = System.currentTimeMillis(),
+                contentType = 0,
+                payload = response,
+            ),
+        )
+    }
+
+    /**
+     * Handles the answer to an introduction that was sent over the relay.
+     *
+     * The friend confirms the pair and returns its own secret, so both sides
+     * know the same key from now on.
+     */
+    private fun handleIntroductionReply(frame: NetworkFrame) {
+        val identity = repository.identity.value
+        val peer = repository.getPeer(frame.senderId) ?: return
+        val text = runCatching {
+            String(CryptoBox.decrypt(frame.payload, peer.secret), Charsets.UTF_8)
+        }.getOrNull() ?: return
+        val parts = text.split('|')
+        if (parts.size != 4 || parts[0] != "OK" || parts[1] != identity.id) return
+        val friendGlobalSecret = parts[2]
+        val friendName = runCatching {
+            String(Base64.getUrlDecoder().decode(parts[3]), Charsets.UTF_8)
+        }.getOrDefault(peer.displayName)
+        val pairSecret = CryptoBox.derivePairSecret(
+            identity.id,
+            identity.secret,
+            peer.id,
+            friendGlobalSecret,
+        )
+        repository.updatePeerCredentials(
+            peerId = peer.id,
+            pairSecret = pairSecret,
+            bootstrapSecret = friendGlobalSecret,
+            displayName = friendName,
+        )
     }
 
     /**
@@ -745,4 +887,9 @@ class LanTransport(private val repository: AppRepository) {
         }
     }
 
+    private companion object {
+        private const val TAG = "FlashLinkLocal"
+        /** How long the app waits before it tries a local connection again. */
+        const val LocalConnectIntervalMs = 30_000L
+    }
 }

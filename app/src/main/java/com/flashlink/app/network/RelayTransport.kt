@@ -1,5 +1,6 @@
 package com.flashlink.app.network
 
+import android.util.Log
 import com.flashlink.app.data.AppRepository
 import com.flashlink.app.data.PeerProfile
 import kotlinx.coroutines.CoroutineScope
@@ -35,6 +36,7 @@ internal class RelayTransport(
         .pingInterval(Duration.ofSeconds(20))
         .build()
     private val connections = ConcurrentHashMap<String, RelayConnection>()
+    private val introducedPeers = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var defaultUrl: String? = null
     @Volatile private var stopped = false
 
@@ -74,12 +76,61 @@ internal class RelayTransport(
         if (targetBytes.size != InboxSize) return false
 
         val connection = connections.computeIfAbsent(normalizedUrl) { RelayConnection(normalizedUrl) }
+        if (frame.type == FrameType.MESSAGE) {
+            introduce(peer, targetBytes, connection)
+        }
         val route = buildRoute(
             targetInbox = targetBytes,
             frame = frame,
             queueable = frame.type == FrameType.MESSAGE,
         )
         return connection.send(route)
+    }
+
+    /**
+     * Introduces this phone to a friend that does not know it yet.
+     *
+     * A friend can only read a relayed message when this phone is already one
+     * of its peers. On a local network the handshake that happens when the two
+     * phones connect does that job, but the relay carries no handshake, so a
+     * friend that is somewhere else would drop every message.
+     *
+     * The introduction is the same short frame the local handshake uses. It is
+     * encrypted with the friend's own secret, so only the friend it was made
+     * for can open it, and it travels in front of the first message.
+     */
+    private fun introduce(
+        peer: PeerProfile,
+        targetBytes: ByteArray,
+        connection: RelayConnection,
+    ) {
+        val friendSecret = peer.bootstrapSecret ?: return
+        if (!introducedPeers.add(peer.id)) return
+
+        val identity = repository.identity.value
+        val encodedName = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString(identity.displayName.toByteArray(Charsets.UTF_8))
+        val timestamp = System.currentTimeMillis()
+        val payload = CryptoBox.encrypt(
+            "AUTH|${identity.id}|$timestamp|${identity.secret}|$encodedName"
+                .toByteArray(Charsets.UTF_8),
+            friendSecret,
+        )
+        val introduction = NetworkFrame(
+            type = FrameType.AUTH,
+            senderId = identity.id,
+            messageId = "",
+            timestamp = timestamp,
+            contentType = 0,
+            payload = payload,
+        )
+        connection.send(
+            buildRoute(
+                targetInbox = targetBytes,
+                frame = introduction,
+                queueable = false,
+            ),
+        )
     }
 
     /** True when the relay currently has a live, registered connection for this peer. */
@@ -122,6 +173,7 @@ internal class RelayTransport(
             runCatching { client.newWebSocket(request, this) }
                 .onSuccess { socket.set(it) }
                 .onFailure {
+                    Log.w(TAG, "relay: the socket could not be opened", it)
                     connecting.set(false)
                     scheduleReconnect()
                 }
@@ -134,6 +186,7 @@ internal class RelayTransport(
                 if (activeSocket.send(route.toByteString())) return true
             }
             if (!enqueue(route)) return false
+            Log.i(TAG, "relay: the route is waiting for the connection")
             connect()
             return true
         }
@@ -143,6 +196,7 @@ internal class RelayTransport(
             val inboxBytes = inbox
             val tokenBytes = token
             if (inboxBytes == null || tokenBytes == null || inboxBytes.size != InboxSize || tokenBytes.size != InboxSize) {
+                Log.w(TAG, "relay: the saved identity is not usable")
                 webSocket.close(1008, "Invalid relay identity")
                 return
             }
@@ -152,7 +206,10 @@ internal class RelayTransport(
             inboxBytes.copyInto(register, 2)
             tokenBytes.copyInto(register, 2 + InboxSize)
             if (!webSocket.send(register.toByteString())) {
+                Log.w(TAG, "relay: the registration could not be sent")
                 webSocket.close(1011, "Could not register")
+            } else {
+                Log.i(TAG, "relay: the socket is open, registering")
             }
         }
 
@@ -167,10 +224,14 @@ internal class RelayTransport(
                 ServerReady -> {
                     connecting.set(false)
                     connected.set(true)
+                    Log.i(TAG, "relay: registered and ready")
                     flushPending(webSocket)
                 }
 
-                ServerRoute -> parseIncomingRoute(data)?.let(onFrame)
+                ServerRoute -> {
+                    Log.i(TAG, "relay: a route arrived")
+                    parseIncomingRoute(data)?.let(onFrame)
+                }
             }
         }
 
@@ -179,10 +240,12 @@ internal class RelayTransport(
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            Log.i(TAG, "relay: the socket closed ($code $reason)")
             markDisconnected()
         }
 
         override fun onFailure(webSocket: WebSocket, throwable: Throwable, response: Response?) {
+            Log.w(TAG, "relay: the connection failed", throwable)
             markDisconnected()
         }
 
@@ -238,6 +301,7 @@ internal class RelayTransport(
     }
 
     companion object {
+        private const val TAG = "FlashLinkRelay"
         private const val ProtocolVersion = 1.toByte()
         private const val ClientRegister = 1.toByte()
         private const val ClientRoute = 2.toByte()
